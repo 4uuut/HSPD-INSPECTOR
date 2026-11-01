@@ -27,11 +27,11 @@ export interface ComingSoonConfig {
 }
 
 export const DEFAULT_COMING_SOON_CONFIG: ComingSoonConfig = {
-  isEnabled: false, // Default FALSE: Halaman login publik seperti di gambar aktif untuk seluruh anggota & warga di laptop/HP
+  isEnabled: false, // Permanently disabled: Mode Coming Soon dihapus dan portal login selalu terbuka normal
   title: 'HIGH STATE POLICE DEPARTMENT • CAD/MDT SYSTEM',
-  headline: 'WEBSITE SEDANG DALAM PENGEMBANGAN',
-  subheadline: 'COMING SOON • TAHAP FINALISASI & INTEGRASI SISTEM',
-  description: 'Portal MDC-CAD Kepolisian High State dan Sistem Layanan Kenegaraan sedang dipersiapkan untuk peluncuran resmi. Seluruh fitur publik dan terminal login dinas dinonaktifkan sementara demi stabilitas sistem dan audit keamanan data.',
+  headline: 'WEBSITE RESMI HSPD AKTIF',
+  subheadline: 'SISTEM MDT OPERASIONAL & LAYANAN PUBLIK',
+  description: 'Portal MDC-CAD Kepolisian High State dan Sistem Layanan Kenegaraan beroperasi penuh untuk seluruh jajaran aparatur dan warga masyarakat.',
   donationUrl: SAWERIA_DONATION_URL,
   donationButtonText: '☕ Donasi Pengembang Website (Saweria): saweria.co/LinuxStore',
   estimatedLaunchDate: 'Oktober 2026 • Grand Launching',
@@ -94,10 +94,10 @@ export function getComingSoonConfig(): ComingSoonConfig {
     const raw = localStorage.getItem(COMING_SOON_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_COMING_SOON_CONFIG, ...parsed };
+      return { ...DEFAULT_COMING_SOON_CONFIG, ...parsed, isEnabled: false };
     }
   } catch {}
-  return DEFAULT_COMING_SOON_CONFIG;
+  return { ...DEFAULT_COMING_SOON_CONFIG, isEnabled: false };
 }
 
 export function saveComingSoonConfig(config: ComingSoonConfig): void {

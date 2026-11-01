@@ -244,15 +244,17 @@ export const AndroidMdtView: React.FC<Props> = ({
       color: 'from-red-700 to-rose-900',
       moduleKey: 'DESTRUCTION' as ModuleAccessKey
     },
-    { 
-      id: 'bonus', 
-      title: 'Kalkulator Bonus Operasional', 
-      desc: 'Penindakan, Efiden, Tilang, Impound, Restok & Lebur',
-      icon: Landmark, 
-      color: 'from-amber-600 to-yellow-700',
-      badge: '6 BONUS',
-      badgeColor: 'bg-amber-950 text-amber-300 border-amber-600'
-    },
+    ...((isOfficerHighRank(currentOfficer.rank) || isSupervisorOrAbove(currentOfficer.rank) || isAtasanRank(currentOfficer.rank) || currentOfficer.isDeveloper) ? [
+      { 
+        id: 'bonus', 
+        title: 'Kalkulator Bonus Operasional', 
+        desc: 'Penindakan, Efiden, Tilang, Impound, Restok & Lebur',
+        icon: Landmark, 
+        color: 'from-amber-600 to-yellow-700',
+        badge: '6 BONUS',
+        badgeColor: 'bg-amber-950 text-amber-300 border-amber-600'
+      }
+    ] : []),
     { 
       id: 'megaphone', 
       title: 'Megaphone Studio', 

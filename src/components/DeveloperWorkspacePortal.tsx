@@ -6,8 +6,10 @@ import {
   ExternalLink, Layers, Sparkles, Check, ChevronDown, ChevronUp, BarChart2,
   TrendingUp, Radio, Flame, Award, Globe, LogOut, KeyRound, 
   MessageSquare, Wrench, ShieldCheck, Play, ArrowRight, Eye, User,
-  Megaphone, Bell, Volume2, ChevronLeft, ChevronRight, Send, Zap, X, LogIn
+  Megaphone, Bell, Volume2, ChevronLeft, ChevronRight, Send, Zap, X, LogIn,
+  Landmark, DollarSign
 } from 'lucide-react';
+import { OfficerBonusHub } from './OfficerBonusHub';
 import { 
   OfficerProfile, 
   SystemActivityLog, 
@@ -66,7 +68,7 @@ export const DeveloperWorkspacePortal: React.FC<Props> = ({
   onLogout
 }) => {
   // Developer active tab (defaults to system_broadcasts for live update transparency)
-  const [activeTab, setActiveTab] = useState<'system_broadcasts' | 'analytics' | 'logs' | 'dpo_parity' | 'database' | 'discord_bot' | 'pin_manager'>('system_broadcasts');
+  const [activeTab, setActiveTab] = useState<'system_broadcasts' | 'analytics' | 'logs' | 'dpo_parity' | 'database' | 'discord_bot' | 'pin_manager' | 'bonus_overview'>('system_broadcasts');
   const [announcements, setAnnouncements] = useState<SystemAnnouncement[]>(() => getSystemAnnouncements());
   const [isDiscordReleaseModalOpen, setIsDiscordReleaseModalOpen] = useState(false);
 
@@ -599,23 +601,6 @@ export const DeveloperWorkspacePortal: React.FC<Props> = ({
 
           {/* Right: Quick Inspection Switchers & Logout */}
           <div className="flex items-center gap-2 font-mono text-xs flex-wrap">
-            {/* Quick Coming Soon Status indicator */}
-            <div className={`px-2.5 py-1 rounded-lg border flex items-center gap-2 text-[11px] ${
-              comingSoonConfig.isEnabled 
-                ? 'bg-rose-950/80 border-rose-600/70 text-rose-300' 
-                : 'bg-emerald-950/80 border-emerald-600/70 text-emerald-300'
-            }`}>
-              <span className={`w-2 h-2 rounded-full ${comingSoonConfig.isEnabled ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'}`} />
-              <span className="font-bold">{comingSoonConfig.isEnabled ? 'Coming Soon: ON' : 'Coming Soon: OFF'}</span>
-              <button
-                type="button"
-                onClick={() => handleToggleComingSoon(!comingSoonConfig.isEnabled)}
-                className="px-1.5 py-0.5 rounded bg-black/60 hover:bg-black text-[10px] text-white border border-gray-600 cursor-pointer"
-                title={comingSoonConfig.isEnabled ? 'Matikan Coming Soon & Buka Website untuk Umum' : 'Kunci Website ke Mode Coming Soon'}
-              >
-                {comingSoonConfig.isEnabled ? 'Matikan' : 'Aktifkan'}
-              </button>
-            </div>
 
             {onSwitchPortal && (
               <>
@@ -784,6 +769,20 @@ export const DeveloperWorkspacePortal: React.FC<Props> = ({
             >
               <KeyRound className="w-3.5 h-3.5" />
               <span>🔑 Master PIN Override</span>
+            </button>
+
+            <button
+              type="button"
+              id="tab-dev-bonus"
+              onClick={() => setActiveTab('bonus_overview')}
+              className={`px-3 py-1.5 rounded-md flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'bonus_overview'
+                  ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black font-bold shadow-md shadow-amber-950/60 ring-1 ring-amber-400/50'
+                  : 'text-amber-300 hover:text-amber-200 hover:bg-amber-950/30 border border-amber-600/40'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5" />
+              <span>💰 Rekap Bonus Operasional (6 Kategori)</span>
             </button>
           </div>
         </div>
@@ -1018,94 +1017,6 @@ export const DeveloperWorkspacePortal: React.FC<Props> = ({
               Belum ada siaran sistem yang terdaftar.
             </div>
           )}
-        </section>
-
-        {/* ================= KONTROL STATUS COMING SOON & AKSES PUBLIK ================= */}
-        <section className={`rounded-2xl border p-4 sm:p-5 transition shadow-2xl font-mono ${
-          comingSoonConfig.isEnabled
-            ? 'bg-gradient-to-r from-[#1A0B0F] via-[#220D14] to-[#16080E] border-rose-500/60 shadow-rose-950/40'
-            : 'bg-gradient-to-r from-[#061510] via-[#0B2117] to-[#081822] border-emerald-500/60 shadow-emerald-950/40'
-        }`}>
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`px-2.5 py-0.5 rounded text-xs font-black uppercase tracking-wide border flex items-center gap-1.5 ${
-                  comingSoonConfig.isEnabled
-                    ? 'bg-rose-950 text-rose-300 border-rose-600'
-                    : 'bg-emerald-950 text-emerald-300 border-emerald-500'
-                }`}>
-                  <span className={`w-2 h-2 rounded-full ${comingSoonConfig.isEnabled ? 'bg-rose-400' : 'bg-emerald-400 animate-ping'}`} />
-                  {comingSoonConfig.isEnabled ? 'MODE COMING SOON AKTIF (WEBSITE TERKUNCI)' : 'WEBSITE RESMI TELAH DIBUKA (COMING SOON OFF)'}
-                </span>
-                <span className="text-[11px] text-gray-400">
-                  {comingSoonConfig.isEnabled 
-                    ? '🔴 Seluruh menu publik, terminal dinas, dan layanan warga terkunci.' 
-                    : '🟢 Publik, Anggota Kepolisian HSPD, Balai Kota & Warga dapat login & beraktivitas normal.'}
-                </span>
-              </div>
-              <h3 className="text-sm sm:text-base font-bold text-white font-sans">
-                {comingSoonConfig.isEnabled
-                  ? 'Website sedang dalam mode prapeluncuran (Coming Soon). Publik tidak dapat melihat atau login.'
-                  : 'Mode Coming Soon dimatikan: Sistem MDC Kepolisian, Balai Kota, dan Layanan SKCK Warga aktif normal.'}
-              </h3>
-              <p className="text-xs text-gray-300 font-sans leading-relaxed">
-                {comingSoonConfig.isEnabled
-                  ? 'Untuk mengembalikan website ke tampilan formulir login dinas kepolisian, balai kota, dan warga (seperti pada gambar), matikan status Coming Soon di bawah atau klik "Portal Login Publik".'
-                  : 'Website siap digunakan oleh seluruh jajaran anggota kepolisian HSPD dan masyarakat. Anda dapat langsung membuka halaman Login Publik untuk verifikasi atau simulasi login anggota.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Toggle Coming Soon */}
-              <button
-                type="button"
-                onClick={() => handleToggleComingSoon(!comingSoonConfig.isEnabled)}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 ${
-                  comingSoonConfig.isEnabled
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black border border-emerald-400'
-                    : 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white border border-rose-500'
-                }`}
-              >
-                {comingSoonConfig.isEnabled ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 text-black stroke-[2.5]" />
-                    <span>MATIKAN COMING SOON (BUKA AKSES PUBLIK)</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-4 h-4 text-white" />
-                    <span>KUNCI KEMBALI KE COMING SOON</span>
-                  </>
-                )}
-              </button>
-
-              {/* View Public Login Portal as in Screenshot */}
-              {onSwitchPortal && (
-                <button
-                  type="button"
-                  onClick={() => onSwitchPortal('LOGIN')}
-                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs border border-blue-400 transition flex items-center gap-2 cursor-pointer shadow-lg active:scale-95"
-                  title="Lihat langsung tampilan Halaman Login Terminal Dinas (seperti gambar)"
-                >
-                  <LogIn className="w-4 h-4 text-white" />
-                  <span>BUKA PORTAL LOGIN (SEPERTI GAMBAR)</span>
-                </button>
-              )}
-
-              {/* Exit Developer Session and leave site open to login */}
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="px-3.5 py-2.5 rounded-xl bg-black/60 hover:bg-black/90 border border-gray-600 text-gray-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
-                  title="Keluar dari akun developer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Keluar Mode Dev</span>
-                </button>
-              )}
-            </div>
-          </div>
         </section>
 
         {/* KPI OVERVIEW CARDS */}
@@ -1755,6 +1666,35 @@ export const DeveloperWorkspacePortal: React.FC<Props> = ({
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ================= TAB 7: REKAP BONUS OPERASIONAL 6 KATEGORI ================= */}
+        {activeTab === 'bonus_overview' && (
+          <div className="space-y-4">
+            <div className="p-4 bg-gradient-to-r from-amber-950/40 via-yellow-950/20 to-black border border-amber-500/40 rounded-2xl shadow-xl flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300">
+                  <Landmark className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2 font-mono">
+                    PUSAT KONTROL & REKAPITULASI BONUS OPERASIONAL POLISI
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-500/60 uppercase">
+                      EXCLUSIVE DEVELOPER & COMMAND ACCESS
+                    </span>
+                  </h2>
+                  <p className="text-xs text-gray-400">
+                    Audit komprehensif 6 pilar bonus (Kasus, Barang Bukti, Tilang, Sita Kendaraan, Restock & Smelting) untuk seluruh jajaran personel.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <OfficerBonusHub
+              currentOfficer={currentOfficer}
+              roster={rosterList}
+            />
           </div>
         )}
 

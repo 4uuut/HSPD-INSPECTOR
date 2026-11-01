@@ -960,8 +960,8 @@ export default function App() {
       } else {
         if (activeNav === 'gov_roster' || activeNav === 'gov_suite') {
           setActiveNav('calc');
-        } else if (!isOfficerHighRank(currentOfficer.rank) && !currentOfficer.isDeveloper) {
-          if (activeNav === 'settings' || activeNav === 'roster') {
+        } else if (!isOfficerHighRank(currentOfficer.rank) && !isSupervisorOrAbove(currentOfficer.rank) && !isAtasanRank(currentOfficer.rank) && !currentOfficer.isDeveloper) {
+          if (activeNav === 'settings' || activeNav === 'roster' || activeNav === 'bonus') {
             setActiveNav('calc');
           }
         }
@@ -969,21 +969,7 @@ export default function App() {
     }
   }, [currentOfficer, activeNav]);
 
-  // ================= COMING SOON GATE =================
-  // Seluruh fitur dan portal login dinonaktifkan kecuali dalam Mode Pengembang
-  if (comingSoonConfig.isEnabled && !isDevBypass && !currentOfficer?.isDeveloper) {
-    return (
-      <ComingSoonPortal
-        onBypassSuccess={(devProfile) => {
-          setIsDevBypass(true);
-          setDeveloperBypass(true);
-          if (devProfile) {
-            handleLogin(devProfile);
-          }
-        }}
-      />
-    );
-  }
+  // Mode Coming Soon dihapus: portal aplikasi dan terminal login selalu terbuka langsung normal
 
   // If no officer logged in, show Login / Register Portal
   if (!currentOfficer) {
@@ -1020,12 +1006,8 @@ export default function App() {
               <Terminal className="w-4 h-4 text-amber-400" />
               MODE PENGEMBANG WEB AKTIF
             </span>
-            <span className={`text-[10px] px-2 py-0.5 rounded border font-bold ${
-              comingSoonConfig.isEnabled 
-                ? 'bg-rose-950/80 border-rose-600/70 text-rose-300' 
-                : 'bg-emerald-950/80 border-emerald-600/70 text-emerald-300'
-            }`}>
-              Status Coming Soon: {comingSoonConfig.isEnabled ? '🔴 AKTIF (Publik Terkunci)' : '🟢 NONAKTIF (Website Terbuka)'}
+            <span className="text-[10px] px-2 py-0.5 rounded border border-emerald-500/70 bg-emerald-950/80 text-emerald-300 font-bold">
+              🟢 SISTEM ONLINE & TERBUKA PENUH
             </span>
           </div>
 
@@ -1526,7 +1508,9 @@ export default function App() {
                 {(isGovernment ? [
                   { id: 'gov_suite', label: '🏛️ Layanan & Operasional Negara', icon: Crown, code: 'EXEC', moduleKey: undefined },
                   { id: 'citizen_portal', label: '🌐 Layanan Warga (SKCK & Izin Usaha)', icon: Globe, code: 'WARGA', moduleKey: undefined },
-                  { id: 'bonus', label: '💰 Perhitungan Bonus APBN', icon: Landmark, code: 'BONUS', moduleKey: undefined },
+                  ...((isAtasan || currentOfficer?.isDeveloper || isDevBypass) ? [
+                    { id: 'bonus', label: '💰 Perhitungan Bonus APBN', icon: Landmark, code: 'BONUS', moduleKey: undefined },
+                  ] : []),
                   { id: 'documents', label: '📄 Surat & Dokumen Kenegaraan', icon: StampIcon, code: 'DOC', moduleKey: undefined },
                   { id: 'dmv', label: '👤 Sipil & DMV Kependudukan', icon: UserCheck, code: 'DMV', moduleKey: undefined },
                   { id: 'history', label: `📁 Catatan Kasus & Kriminal (${records.length})`, icon: FileText, code: 'LOG', moduleKey: undefined },
@@ -1534,7 +1518,9 @@ export default function App() {
                   { id: 'gov_settings', label: '⚙️ Setting & Otoritas', icon: Settings, code: 'CFG', moduleKey: undefined },
                 ] : [
                   { id: 'calc', label: 'Kalkulator Pasal', icon: Calculator, code: 'CALC', moduleKey: undefined },
-                  { id: 'bonus', label: '💰 Bonus Operasional (6 Kategori)', icon: Landmark, code: 'BONUS', moduleKey: undefined },
+                  ...((isAtasan || currentOfficer?.isDeveloper || isDevBypass) ? [
+                    { id: 'bonus', label: '💰 Bonus Operasional (6 Kategori)', icon: Landmark, code: 'BONUS', moduleKey: undefined },
+                  ] : []),
                   { id: 'citizen_portal', label: '🌐 Layanan Warga (SKCK & Izin)', icon: Globe, code: 'WARGA', moduleKey: undefined },
                   { id: 'dmv', label: '👤 Sipil & DMV', icon: UserCheck, code: 'DMV', moduleKey: 'DMV_CITIZEN' as ModuleAccessKey },
                   { id: 'divisions', label: '🗂️ Case Files & Divisi', icon: Award, code: 'CASE', moduleKey: 'SPECIAL_DIVISIONS' as ModuleAccessKey },

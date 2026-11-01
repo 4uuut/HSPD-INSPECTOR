@@ -4,9 +4,10 @@ import {
   RefreshCw, Copy, Check, Download, Plus, Trash2, X, Settings2,
   FileText, Sparkles, TrendingUp, Package, Car, Flame, Crosshair,
   Printer, ArrowRight, UserCheck, ShieldCheck, ExternalLink, Calendar,
-  CreditCard, Landmark, ChevronDown, ChevronRight, Sliders, Eye
+  CreditCard, Landmark, ChevronDown, ChevronRight, Sliders, Eye,
+  Users, Search, Filter, Briefcase, FileSpreadsheet
 } from 'lucide-react';
-import { OfficerProfile, OfficerAccount, isSupervisorOrAbove, isOfficerHighRank } from '../types';
+import { OfficerProfile, OfficerAccount, isSupervisorOrAbove, isOfficerHighRank, isAtasanRank } from '../types';
 import { 
   BonusRateConfig,
   OfficerBonusSummary,
@@ -37,6 +38,10 @@ interface Props {
 
 export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], onClose }) => {
   const isHighCommand = currentOfficer?.rank ? isSupervisorOrAbove(currentOfficer.rank) || isOfficerHighRank(currentOfficer.rank) : false;
+  const isAtasan = currentOfficer?.rank 
+    ? isHighCommand || isAtasanRank(currentOfficer.rank) || ['CHIEF', 'COMMANDER', 'CAPTAIN', 'LIEUTENANT', 'SERGEANT'].some(k => currentOfficer.rank.toUpperCase().includes(k))
+    : false;
+  const isDevOrAtasan = isAtasan || !!currentOfficer?.isDeveloper;
 
   // Selected Target Officer (defaults to currently logged in officer)
   const [selectedBadge, setSelectedBadge] = useState<string>(() => currentOfficer?.badge || '#001');
@@ -48,8 +53,17 @@ export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], 
   // Mode: 'AUTO_SYNC' (tarik riil dari database) vs 'MANUAL_SIMULATOR' (kalkulator bebas input)
   const [calcMode, setCalcMode] = useState<'AUTO_SYNC' | 'MANUAL_SIMULATOR'>('AUTO_SYNC');
 
-  // Active Main SubTab
-  const [activeTab, setActiveTab] = useState<'calculator' | 'restock_manager' | 'claims_history' | 'rate_settings'>('calculator');
+  // Active Main SubTab - Default to all_officers_overview for Atasan / Developers!
+  const [activeTab, setActiveTab] = useState<'all_officers_overview' | 'calculator' | 'restock_manager' | 'claims_history' | 'rate_settings'>(
+    isDevOrAtasan ? 'all_officers_overview' : 'calculator'
+  );
+
+  // Overview Filters & State for All Officers View
+  const [overviewSearch, setOverviewSearch] = useState('');
+  const [overviewDivisionFilter, setOverviewDivisionFilter] = useState('ALL');
+  const [overviewSortBy, setOverviewSortBy] = useState<'total' | 'cases' | 'citations' | 'impounds' | 'evidence' | 'name' | 'badge'>('total');
+  const [overviewSortOrder, setOverviewSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [inspectedOfficerSummary, setInspectedOfficerSummary] = useState<OfficerBonusSummary | null>(null);
 
   // Rates Configuration State
   const [rates, setRates] = useState<BonusRateConfig>(() => getSavedBonusRateConfig());
@@ -355,6 +369,164 @@ export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], 
     setTimeout(() => setNotice(null), 4000);
   };
 
+  // ================= DEPARTMENT-WIDE BONUS CALCULATIONS (FOR ATASAN & DEVELOPER) =================
+  const allOfficersBonusData = useMemo(() => {
+    return roster.map(officer => {
+      const summary = pullOfficerDataAndCalculateBonus(
+        officer.badge,
+        officer.name,
+        officer.rank,
+        officer.division || 'HSPD',
+        officer.bankAccount || '',
+        { rates }
+      );
+      return {
+        officer,
+        summary
+      };
+    });
+  }, [roster, rates]);
+
+  // Overall Department Totals across all 6 pillars
+  const departmentTotals = useMemo(() => {
+    return allOfficersBonusData.reduce(
+      (acc, item) => {
+        acc.totalBonus += item.summary.grandTotalBonus;
+        acc.totalCases += item.summary.caseStats.count;
+        acc.totalCasesFine += item.summary.caseStats.totalFine;
+        acc.totalEvidenceSubtotal += item.summary.evidenceStats.subtotal;
+        acc.totalCitations += item.summary.citationStats.count;
+        acc.totalCitationsFine += item.summary.citationStats.totalFine;
+        acc.totalImpounds += item.summary.impoundStats.count;
+        acc.totalRestocks += item.summary.restockStats.missionCount;
+        acc.totalSmelted += item.summary.smeltStats.weaponCount;
+        return acc;
+      },
+      {
+        totalBonus: 0,
+        totalCases: 0,
+        totalCasesFine: 0,
+        totalEvidenceSubtotal: 0,
+        totalCitations: 0,
+        totalCitationsFine: 0,
+        totalImpounds: 0,
+        totalRestocks: 0,
+        totalSmelted: 0,
+      }
+    );
+  }, [allOfficersBonusData]);
+
+  // Unique divisions for filtering
+  const availableDivisions = useMemo(() => {
+    const set = new Set<string>();
+    roster.forEach(r => {
+      if (r.division && r.division.trim()) set.add(r.division.trim());
+    });
+    return Array.from(set).sort();
+  }, [roster]);
+
+  // Filtered and sorted officers
+  const filteredOfficersBonus = useMemo(() => {
+    return allOfficersBonusData
+      .filter(item => {
+        if (overviewDivisionFilter !== 'ALL' && item.officer.division !== overviewDivisionFilter) {
+          return false;
+        }
+        if (overviewSearch.trim()) {
+          const q = overviewSearch.toLowerCase();
+          const matchesName = item.officer.name.toLowerCase().includes(q);
+          const matchesBadge = item.officer.badge.toLowerCase().includes(q);
+          const matchesRank = item.officer.rank.toLowerCase().includes(q);
+          const matchesDiv = (item.officer.division || '').toLowerCase().includes(q);
+          const matchesBank = (item.officer.bankAccount || '').toLowerCase().includes(q);
+          return matchesName || matchesBadge || matchesRank || matchesDiv || matchesBank;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        let diff = 0;
+        if (overviewSortBy === 'total') {
+          diff = b.summary.grandTotalBonus - a.summary.grandTotalBonus;
+        } else if (overviewSortBy === 'cases') {
+          diff = b.summary.caseStats.subtotal - a.summary.caseStats.subtotal;
+        } else if (overviewSortBy === 'citations') {
+          diff = b.summary.citationStats.subtotal - a.summary.citationStats.subtotal;
+        } else if (overviewSortBy === 'impounds') {
+          diff = b.summary.impoundStats.subtotal - a.summary.impoundStats.subtotal;
+        } else if (overviewSortBy === 'evidence') {
+          diff = b.summary.evidenceStats.subtotal - a.summary.evidenceStats.subtotal;
+        } else if (overviewSortBy === 'name') {
+          diff = a.officer.name.localeCompare(b.officer.name);
+        } else if (overviewSortBy === 'badge') {
+          diff = a.officer.badge.localeCompare(b.officer.badge);
+        }
+        return overviewSortOrder === 'asc' ? -diff : diff;
+      });
+  }, [allOfficersBonusData, overviewDivisionFilter, overviewSearch, overviewSortBy, overviewSortOrder]);
+
+  const handleSelectAndOpenCalculator = (badge: string) => {
+    handleSelectOfficer(badge);
+    setCalcMode('AUTO_SYNC');
+    setActiveTab('calculator');
+  };
+
+  const handleCopyOfficerSlipQuick = (summary: OfficerBonusSummary) => {
+    const txt = formatBonusSummaryAsText(summary);
+    navigator.clipboard.writeText(txt);
+    setNotice({
+      type: 'success',
+      message: `📋 Slip bonus untuk ${summary.officerBadge} - ${summary.officerName} ($${summary.grandTotalBonus.toLocaleString()}) berhasil disalin!`
+    });
+    setTimeout(() => setNotice(null), 3500);
+  };
+
+  const handleExportDepartmentCsv = () => {
+    const headers = [
+      'Badge',
+      'Nama Personel',
+      'Pangkat',
+      'Divisi',
+      'Rekening Bank',
+      'Bonus Kasus ($)',
+      'Bonus Efiden ($)',
+      'Bonus Tilang ($)',
+      'Bonus Impound ($)',
+      'Bonus Restok ($)',
+      'Bonus Peleburan ($)',
+      'Grand Total Bonus ($)'
+    ];
+
+    const rows = filteredOfficersBonus.map(item => [
+      `"${item.officer.badge}"`,
+      `"${item.officer.name.replace(/"/g, '""')}"`,
+      `"${item.officer.rank}"`,
+      `"${item.officer.division || 'HSPD'}"`,
+      `"${item.officer.bankAccount || '-'}"`,
+      item.summary.caseStats.subtotal,
+      item.summary.evidenceStats.subtotal,
+      item.summary.citationStats.subtotal,
+      item.summary.impoundStats.subtotal,
+      item.summary.restockStats.subtotal,
+      item.summary.smeltStats.subtotal,
+      item.summary.grandTotalBonus
+    ]);
+
+    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `REKAP_SELURUH_BONUS_HSPD_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    setNotice({
+      type: 'success',
+      message: '📥 File CSV Rekap Seluruh Bonus Anggota berhasil diunduh!'
+    });
+    setTimeout(() => setNotice(null), 4000);
+  };
+
   return (
     <div className="space-y-6">
       {/* ================= HERO HEADER ================= */}
@@ -420,6 +592,21 @@ export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], 
       {/* ================= SUB-NAVIGATION BAR ================= */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-3">
         <div className="flex items-center gap-2 overflow-x-auto py-1">
+          {isDevOrAtasan && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('all_officers_overview')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold font-mono transition flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'all_officers_overview'
+                  ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-black shadow-lg shadow-amber-950 font-black ring-1 ring-amber-300'
+                  : 'bg-[#121620] hover:bg-[#18202F] text-amber-300 border border-amber-600/40'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>👥 Rekap Seluruh Bonus Anggota ({roster.length})</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveTab('calculator')}
@@ -484,6 +671,353 @@ export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], 
           </button>
         )}
       </div>
+
+      {/* ================= TAB 0: REKAP SELURUH BONUS ANGGOTA (KHUSUS ATASAN & PENGEMBANG) ================= */}
+      {activeTab === 'all_officers_overview' && (
+        <div className="space-y-6">
+          {/* Header Action Bar */}
+          <div className="bg-[#0E131A] border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap mb-1">
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-950 text-amber-300 border border-amber-500/60 uppercase">
+                  PENGEMBANG & ATASAN (HIGH COMMAND)
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-600/60 font-bold">
+                  DATABASE REALTIME KINERJA
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-black text-white font-mono flex items-center gap-2">
+                <Users className="w-5 h-5 text-amber-400" />
+                REKAPITULASI TOTAL BONUS SELURUH ANGGOTA KEPOLISIAN
+              </h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Audit transparansi komisi dinas 6 pilar untuk seluruh personel terdaftar di Roster HSPD ({roster.length} Personel).
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={handleExportDepartmentCsv}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-950/60 cursor-pointer active:scale-95 transition"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Ekspor CSV Seluruh Anggota</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Department Grand KPI Cards Grid */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="p-3.5 bg-gradient-to-br from-[#121922] to-[#0A0F15] border border-amber-500/50 rounded-xl shadow-lg">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>TOTAL BONUS HAK</span>
+                <Landmark className="w-3.5 h-3.5 text-amber-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-amber-300 font-mono mt-1">
+                ${departmentTotals.totalBonus.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5">
+                {roster.length} personel jajaran
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#0F141C] border border-gray-800 rounded-xl shadow">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>KASUS PENINDAKAN</span>
+                <Award className="w-3.5 h-3.5 text-blue-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-blue-300 font-mono mt-1">
+                {departmentTotals.totalCases} Kasus
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5 truncate">
+                Denda ${departmentTotals.totalCasesFine.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#0F141C] border border-gray-800 rounded-xl shadow">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>BARANG BUKTI</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-purple-300 font-mono mt-1">
+                ${departmentTotals.totalEvidenceSubtotal.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5">
+                Foto, senpi, kas, obat
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#0F141C] border border-gray-800 rounded-xl shadow">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>TILANG LALULINTAS</span>
+                <FileText className="w-3.5 h-3.5 text-emerald-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-emerald-300 font-mono mt-1">
+                {departmentTotals.totalCitations} Lembar
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5 truncate">
+                Denda ${departmentTotals.totalCitationsFine.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#0F141C] border border-gray-800 rounded-xl shadow">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>SITA KENDARAAN</span>
+                <Car className="w-3.5 h-3.5 text-amber-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-amber-300 font-mono mt-1">
+                {departmentTotals.totalImpounds} Unit
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5">
+                Operasi derek impound
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-[#0F141C] border border-gray-800 rounded-xl shadow">
+              <div className="text-[10px] font-mono text-gray-400 font-bold flex items-center justify-between">
+                <span>RESTOK & LEBUR</span>
+                <Crosshair className="w-3.5 h-3.5 text-rose-400" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-rose-300 font-mono mt-1">
+                {departmentTotals.totalRestocks} / {departmentTotals.totalSmelted}
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono mt-0.5">
+                Misi restok & senpi lebur
+              </div>
+            </div>
+          </div>
+
+          {/* Search, Filter & Sort Toolbar */}
+          <div className="p-4 bg-[#0F141C] border border-gray-800 rounded-2xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
+            {/* Search Input */}
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={overviewSearch}
+                onChange={e => setOverviewSearch(e.target.value)}
+                placeholder="Cari nama anggota, badge, pangkat, divisi, atau rekening bank..."
+                className="w-full pl-9 pr-4 py-2 bg-[#090D12] border border-gray-700 rounded-xl text-xs text-white placeholder-gray-500 focus:border-amber-400 outline-none font-mono"
+              />
+              {overviewSearch && (
+                <button
+                  type="button"
+                  onClick={() => setOverviewSearch('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-xs"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Division Filter */}
+              <div className="flex items-center gap-1.5 bg-[#090D12] border border-gray-700 rounded-xl px-2.5 py-1.5">
+                <Filter className="w-3.5 h-3.5 text-gray-400" />
+                <span className="text-[10px] text-gray-400 font-mono font-bold">DIVISI:</span>
+                <select
+                  value={overviewDivisionFilter}
+                  onChange={e => setOverviewDivisionFilter(e.target.value)}
+                  className="bg-transparent text-xs font-mono font-bold text-amber-300 outline-none cursor-pointer"
+                >
+                  <option value="ALL">SEMUA DIVISI ({roster.length})</option>
+                  {availableDivisions.map(div => (
+                    <option key={div} value={div}>{div}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Sort By */}
+              <div className="flex items-center gap-1.5 bg-[#090D12] border border-gray-700 rounded-xl px-2.5 py-1.5">
+                <Sliders className="w-3.5 h-3.5 text-gray-400" />
+                <span className="text-[10px] text-gray-400 font-mono font-bold">URUT:</span>
+                <select
+                  value={overviewSortBy}
+                  onChange={e => setOverviewSortBy(e.target.value as any)}
+                  className="bg-transparent text-xs font-mono font-bold text-gray-200 outline-none cursor-pointer"
+                >
+                  <option value="total">Total Bonus Tertinggi</option>
+                  <option value="cases">Kasus Tertinggi</option>
+                  <option value="citations">Tilang Tertinggi</option>
+                  <option value="impounds">Impound Tertinggi</option>
+                  <option value="evidence">Barang Bukti Tertinggi</option>
+                  <option value="name">Nama (A-Z)</option>
+                  <option value="badge">Nomor Badge</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setOverviewSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
+                  className="px-1.5 py-0.5 rounded bg-gray-800 text-[10px] font-mono text-gray-300 hover:text-white"
+                  title="Balik urutan (Asc/Desc)"
+                >
+                  {overviewSortOrder === 'desc' ? '⬇' : '⬆'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Members Bonus Table */}
+          <div className="bg-[#0A0E14] border border-gray-800 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead className="bg-[#0F151F] text-gray-400 border-b border-gray-800 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-3 w-10 text-center">#</th>
+                    <th className="py-3 px-3">Personel Polisi</th>
+                    <th className="py-3 px-3">Divisi & Rekening</th>
+                    <th className="py-3 px-3 text-right">1. Kasus</th>
+                    <th className="py-3 px-3 text-right">2. Efiden</th>
+                    <th className="py-3 px-3 text-right">3. Tilang</th>
+                    <th className="py-3 px-3 text-right">4. Impound</th>
+                    <th className="py-3 px-3 text-right">5. Restok</th>
+                    <th className="py-3 px-3 text-right">6. Peleburan</th>
+                    <th className="py-3 px-4 text-right font-black text-amber-300 bg-amber-950/20">TOTAL BONUS</th>
+                    <th className="py-3 px-3 text-center">Aksi Cepat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-850">
+                  {filteredOfficersBonus.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="py-12 text-center text-gray-500 font-mono">
+                        Tidak ada personel kepolisian yang cocok dengan kriteria pencarian/filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredOfficersBonus.map((item, idx) => {
+                      const hasBonus = item.summary.grandTotalBonus > 0;
+                      return (
+                        <tr 
+                          key={item.officer.badge} 
+                          className={`hover:bg-[#121A26]/80 transition ${
+                            hasBonus ? 'bg-black/30' : 'bg-transparent text-gray-400'
+                          }`}
+                        >
+                          <td className="py-3 px-3 text-center font-bold text-gray-500 text-[10px]">
+                            {idx + 1}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-blue-950/90 text-blue-300 font-bold border border-blue-600/40 text-[10px]">
+                                {item.officer.badge}
+                              </span>
+                              <div>
+                                <div className="font-bold text-white tracking-wide">
+                                  {item.officer.name}
+                                </div>
+                                <div className="text-[10px] text-gray-400">
+                                  {item.officer.rank}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="text-gray-300 font-medium">
+                              {item.officer.division || 'PATROL'}
+                            </div>
+                            <div className="text-[10px] text-gray-500 flex items-center gap-1 font-mono">
+                              <CreditCard className="w-3 h-3 text-gray-600" />
+                              {item.officer.bankAccount || '-'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-blue-300">
+                              ${item.summary.caseStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.caseStats.count} kasus
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-purple-300">
+                              ${item.summary.evidenceStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.evidenceStats.weaponCount} senpi • {item.summary.evidenceStats.drugGrams}g
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-emerald-300">
+                              ${item.summary.citationStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.citationStats.count} lembar
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-amber-300">
+                              ${item.summary.impoundStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.impoundStats.count} unit
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-violet-300">
+                              ${item.summary.restockStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.restockStats.missionCount} misi
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="font-bold text-rose-300">
+                              ${item.summary.smeltStats.subtotal.toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              {item.summary.smeltStats.weaponCount} senpi
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right bg-amber-950/20 font-black text-amber-300 text-sm">
+                            ${item.summary.grandTotalBonus.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectAndOpenCalculator(item.officer.badge)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/40 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
+                                title="Buka kalkulator dan rincian lengkap petugas ini"
+                              >
+                                <Calculator className="w-3 h-3" />
+                                <span>Buka Slip</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyOfficerSlipQuick(item.summary)}
+                                className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700 text-[10px] transition cursor-pointer"
+                                title="Salin ringkasan teks slip bonus petugas"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedOfficerSummary(item.summary)}
+                                className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-700 text-[10px] transition cursor-pointer"
+                                title="Pratinjau cepat slip bonus"
+                              >
+                                <Eye className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Table Footer info */}
+            <div className="p-3 bg-[#0F151F] border-t border-gray-800 text-[10px] text-gray-400 font-mono flex flex-wrap items-center justify-between gap-2">
+              <span>Menampilkan {filteredOfficersBonus.length} dari {roster.length} Personel Kepolisian</span>
+              <span className="text-amber-300 font-bold">
+                Total Hak Bonus Terakumulasi: ${departmentTotals.totalBonus.toLocaleString()}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= TAB 1: KALKULATOR 6 BONUS ================= */}
       {activeTab === 'calculator' && (
@@ -1831,6 +2365,123 @@ export const OfficerBonusHub: React.FC<Props> = ({ currentOfficer, roster = [], 
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL PRATINJAU SLIP BONUS PETUGAS (QUICK INSPECT) ================= */}
+      {inspectedOfficerSummary && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[#0D1219] border border-amber-500/60 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            {/* Header */}
+            <div className="p-4 bg-gradient-to-r from-amber-950 via-[#121A24] to-black border-b border-amber-500/40 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300">
+                  <Landmark className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white font-mono flex items-center gap-1.5">
+                    SLIP BONUS OPERASIONAL DINAS
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-300 border border-amber-600">
+                      RESMI
+                    </span>
+                  </h3>
+                  <p className="text-[10px] text-gray-400 font-mono">
+                    {inspectedOfficerSummary.officerBadge} • {inspectedOfficerSummary.officerName} ({inspectedOfficerSummary.officerRank})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedOfficerSummary(null)}
+                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-gray-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content Body */}
+            <div className="p-4 sm:p-5 space-y-4 text-xs font-mono">
+              {/* Personnel Metadata Banner */}
+              <div className="p-3 bg-black/50 border border-gray-800 rounded-xl grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span className="text-gray-500 block text-[10px]">DIVISI:</span>
+                  <span className="text-white font-bold">{inspectedOfficerSummary.division || 'PATROL'}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block text-[10px]">NO. REKENING BANK:</span>
+                  <span className="text-emerald-400 font-bold">{inspectedOfficerSummary.bankAccount || '-'}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-gray-500 block text-[10px]">PERIODE OPERASI:</span>
+                  <span className="text-gray-300">{inspectedOfficerSummary.periodLabel}</span>
+                </div>
+              </div>
+
+              {/* 6 Categories Breakdown */}
+              <div className="space-y-2 border border-gray-800 rounded-xl p-3 bg-[#090D12]">
+                <div className="flex items-center justify-between py-1 border-b border-gray-800/80">
+                  <span className="text-gray-400">1. Kasus Penindakan ({inspectedOfficerSummary.caseStats.count} kasus, denda ${inspectedOfficerSummary.caseStats.totalFine.toLocaleString()}):</span>
+                  <span className="font-bold text-blue-300">${inspectedOfficerSummary.caseStats.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-gray-800/80">
+                  <span className="text-gray-400">2. Pemasukan Efiden (senpi, narkoba, kas):</span>
+                  <span className="font-bold text-purple-300">${inspectedOfficerSummary.evidenceStats.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-gray-800/80">
+                  <span className="text-gray-400">3. Pemasukan Tilang ({inspectedOfficerSummary.citationStats.count} lembar):</span>
+                  <span className="font-bold text-emerald-300">${inspectedOfficerSummary.citationStats.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-gray-800/80">
+                  <span className="text-gray-400">4. Pemasukan Impound ({inspectedOfficerSummary.impoundStats.count} unit):</span>
+                  <span className="font-bold text-amber-300">${inspectedOfficerSummary.impoundStats.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-gray-800/80">
+                  <span className="text-gray-400">5. Sukses Restok Senjata ({inspectedOfficerSummary.restockStats.missionCount} misi):</span>
+                  <span className="font-bold text-violet-300">${inspectedOfficerSummary.restockStats.subtotal.toLocaleString()}</span>
+                </div>
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-gray-400">6. Peleburan Senjata ({inspectedOfficerSummary.smeltStats.weaponCount} senpi):</span>
+                  <span className="font-bold text-rose-300">${inspectedOfficerSummary.smeltStats.subtotal.toLocaleString()}</span>
+                </div>
+              </div>
+
+              {/* Grand Total */}
+              <div className="p-3.5 rounded-xl bg-gradient-to-r from-amber-950/70 via-yellow-950/40 to-black border border-amber-500/60 flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] text-gray-400 uppercase font-bold block">TOTAL HAK BONUS DINAS:</span>
+                  <span className="text-xs text-amber-200">Siap dicairkan bendahara</span>
+                </div>
+                <div className="text-2xl font-black text-amber-300 font-mono">
+                  ${inspectedOfficerSummary.grandTotalBonus.toLocaleString()}
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCopyOfficerSlipQuick(inspectedOfficerSummary);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold flex items-center gap-1.5 cursor-pointer text-xs"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salin Teks Slip</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelectAndOpenCalculator(inspectedOfficerSummary.officerBadge);
+                    setInspectedOfficerSummary(null);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black flex items-center gap-1.5 cursor-pointer shadow text-xs"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Buka di Kalkulator Penuh</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
