@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Filter,
@@ -30,9 +30,15 @@ import {
 import { OfficialDocument, OfficerProfile, isRank2OrAbove } from '../types';
 import { OfficialSeal } from './OfficialSeals';
 
+export const isPoliceCitizenDocument = (doc: OfficialDocument): boolean => {
+  const cat = doc.category as string;
+  return cat === 'SKCK' || cat === 'IZIN_SENJATA' || cat === 'SURAT_KEHILANGAN' || cat === 'SURAT_KETERANGAN';
+};
+
 interface Props {
   documents: OfficialDocument[];
   currentOfficer?: OfficerProfile | null;
+  sectorFilter?: 'POLICE' | 'GOVERNMENT' | 'ALL';
   onOpenSignatoryModal: (doc: OfficialDocument) => void;
   onOpenPrintPreview: (doc: OfficialDocument) => void;
   onOpenLightbox: (item: { url: string; title: string; subtitle?: string }) => void;
@@ -44,6 +50,7 @@ interface Props {
 export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
   documents = [],
   currentOfficer,
+  sectorFilter = 'ALL',
   onOpenSignatoryModal,
   onOpenPrintPreview,
   onOpenLightbox,
@@ -53,15 +60,34 @@ export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
 }) => {
   const safeDocs = Array.isArray(documents) ? documents : [];
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'SKCK' | 'IZIN_USAHA' | 'IZIN_SENJATA' | 'SURAT_KETERANGAN' | 'IZIN_KERAMAIAN'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'SKCK' | 'IZIN_USAHA' | 'IZIN_SENJATA' | 'SURAT_KEHILANGAN' | 'IZIN_KERAMAIAN'>('ALL');
   const [signatureStatusFilter, setSignatureStatusFilter] = useState<'ALL' | 'NEED_OFFICER' | 'NEED_HIGH_OFFICIAL' | 'FULLY_SIGNED' | 'REJECTED'>('ALL');
+
+  useEffect(() => {
+    setCategoryFilter('ALL');
+  }, [sectorFilter]);
+
+  const sectorDocs = useMemo(() => {
+    if (sectorFilter === 'POLICE') {
+      return safeDocs.filter(isPoliceCitizenDocument);
+    }
+    if (sectorFilter === 'GOVERNMENT') {
+      return safeDocs.filter((d) => !isPoliceCitizenDocument(d));
+    }
+    return safeDocs;
+  }, [safeDocs, sectorFilter]);
 
   // Filtered Documents
   const filteredDocs = useMemo(() => {
-    return safeDocs.filter((doc) => {
+    return sectorDocs.filter((doc) => {
       // Category filter
-      if (categoryFilter !== 'ALL' && doc.category !== categoryFilter) {
-        return false;
+      if (categoryFilter !== 'ALL') {
+        if (categoryFilter === 'SURAT_KEHILANGAN') {
+          const cat = doc.category as string;
+          if (cat !== 'SURAT_KEHILANGAN' && cat !== 'SURAT_KETERANGAN') return false;
+        } else if (doc.category !== categoryFilter) {
+          return false;
+        }
       }
 
       // Signature status filter
@@ -90,16 +116,16 @@ export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
 
       return true;
     });
-  }, [safeDocs, categoryFilter, signatureStatusFilter, searchQuery]);
+  }, [sectorDocs, categoryFilter, signatureStatusFilter, searchQuery]);
 
   // Statistics calculation
   const stats = useMemo(() => {
-    let total = safeDocs.length;
+    let total = sectorDocs.length;
     let needOfficer = 0;
     let needHighOfficial = 0;
     let fullyApproved = 0;
 
-    safeDocs.forEach((d) => {
+    sectorDocs.forEach((d) => {
       const offSigned = d.officerSignatureStatus === 'SIGNED' || Boolean(d.officerSignatureName);
       const highSigned = d.highOfficialSignatureStatus === 'SIGNED' || Boolean(d.highOfficialSignatureName);
 
@@ -109,46 +135,66 @@ export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
     });
 
     return { total, needOfficer, needHighOfficial, fullyApproved };
-  }, [safeDocs]);
+  }, [sectorDocs]);
 
   const canEditSignatures = isRank2OrAbove(currentOfficer?.rank);
+  const isGovSector = sectorFilter === 'GOVERNMENT';
+  const isPoliceSector = sectorFilter === 'POLICE';
 
   return (
     <div className="space-y-6 animate-fadeIn">
       
       {/* HEADER HERO NOTICE BANNER */}
       <div className={`bg-gradient-to-r ${
-        currentOfficer 
+        isGovSector
+          ? 'from-amber-950/80 via-[#15120D] to-emerald-950/50 border-amber-800/50'
+          : isPoliceSector
+          ? 'from-blue-950/80 via-[#101622] to-cyan-950/50 border-blue-800/50'
+          : currentOfficer 
           ? 'from-blue-950/80 via-[#121722] to-amber-950/60 border-blue-800/40' 
           : 'from-slate-900 via-[#111724] to-emerald-950/60 border-emerald-800/40'
       } border rounded-2xl p-5 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4`}>
         <div className="flex items-start gap-3.5">
           <div className={`p-3 ${
-            currentOfficer 
+            isGovSector
+              ? 'bg-amber-600/20 border-amber-500/40 text-amber-400'
+              : isPoliceSector || currentOfficer
               ? 'bg-blue-600/20 border-blue-500/40 text-blue-400' 
               : 'bg-emerald-600/20 border-emerald-500/40 text-emerald-400'
           } border rounded-xl shrink-0`}>
-            {currentOfficer ? <Shield className="w-7 h-7" /> : <FileCheck className="w-7 h-7" />}
+            {isGovSector ? <Building2 className="w-7 h-7" /> : currentOfficer || isPoliceSector ? <Shield className="w-7 h-7" /> : <FileCheck className="w-7 h-7" />}
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                {currentOfficer 
-                  ? 'PORTAL VERIFIKASI & PENGESAHAN DOKUMEN WARGA (HSPD & PEMERINTAHAN)' 
-                  : 'LACAK STATUS PERMOHONAN & CETAK DOKUMEN RESMI WARGA'}
+                {isGovSector
+                  ? (currentOfficer ? 'ARSIP & PENGESAHAN PERIZINAN PEMERINTAHAN (BALAI KOTA)' : 'LACAK & UNDUH IZIN PEMERINTAHAN (SIU / NIB & ACARA)')
+                  : isPoliceSector
+                  ? (currentOfficer ? 'ARSIP & PENGESAHAN DOKUMEN KEPOLISIAN (HSPD)' : 'LACAK & UNDUH SURAT KEPOLISIAN (SKCK, WCL & STLK)')
+                  : (currentOfficer ? 'PORTAL VERIFIKASI & PENGESAHAN DOKUMEN WARGA (HSPD & PEMERINTAHAN)' : 'LACAK STATUS PERMOHONAN & CETAK DOKUMEN RESMI WARGA')}
               </h2>
               <span className={`text-[10px] font-mono ${
-                currentOfficer 
+                isGovSector
+                  ? 'bg-amber-900/70 text-amber-300 border-amber-700/60'
+                  : currentOfficer || isPoliceSector
                   ? 'bg-blue-900/70 text-blue-300 border-blue-700/60' 
                   : 'bg-emerald-900/70 text-emerald-300 border-emerald-700/60'
               } border px-2 py-0.5 rounded font-bold`}>
-                {currentOfficer ? 'PANEL OPERASIONAL PETUGAS' : 'LAYANAN MANDIRI PUBLIK'}
+                {isGovSector ? 'INSTANSI PEMERINTAHAN' : isPoliceSector ? 'INSTANSI KEPOLISIAN HSPD' : currentOfficer ? 'PANEL OPERASIONAL PETUGAS' : 'LAYANAN MANDIRI PUBLIK'}
               </span>
             </div>
             <p className="text-xs text-gray-300 mt-1 max-w-3xl leading-relaxed">
-              {currentOfficer 
-                ? 'Panel khusus personel kepolisian dan aparatur pemerintahan untuk memeriksa surat permohonan warga yang telah didaftarkan, mengunggah pengesahan tanda tangan petugas (Rank 2 s/d Atasan), dan mengotorisasi stempel pimpinan resmi.'
-                : 'Layanan mandiri warga sipil untuk mengecek status verifikasi dan pengesahan berkas (SKCK, Izin Usaha, Lisensi Senjata WCL, Kehilangan STLK, atau Izin Acara). Masukkan Nama, NIK, atau Nomor Surat di kolom pencarian untuk mencetak/mengunduh dokumen Anda.'}
+              {isGovSector
+                ? (currentOfficer
+                    ? 'Panel aparatur Balai Kota & Pemerintahan untuk memverifikasi permohonan Surat Izin Usaha (SIU/NIB) serta Izin Keramaian, menandatangani berkas, dan mengesahkan stempel Presiden/Pemerintah.'
+                    : 'Layanan warga pemerintahan untuk melacak status pengajuan Surat Izin Usaha (SIU/NIB) dan Izin Keramaian Acara Publik. Masukkan Nama, NIK, atau Nomor Surat untuk mencetak dokumen.')
+                : isPoliceSector
+                ? (currentOfficer
+                    ? 'Panel personel kepolisian HSPD untuk memverifikasi permohonan SKCK Online, Lisensi Senjata Api (WCL), dan Laporan Kehilangan (STLK), serta membubuhkan TTD & stempel resmi HSPD.'
+                    : 'Layanan warga kepolisian HSPD untuk melacak status SKCK, Lisensi Senjata Api (WCL), dan Laporan Kehilangan (STLK). Masukkan Nama, NIK, atau Nomor Surat untuk mencetak dokumen.')
+                : (currentOfficer 
+                    ? 'Panel khusus personel kepolisian dan aparatur pemerintahan untuk memeriksa surat permohonan warga yang telah didaftarkan, mengunggah pengesahan tanda tangan petugas (Rank 2 s/d Atasan), dan mengotorisasi stempel pimpinan resmi.'
+                    : 'Layanan mandiri warga sipil untuk mengecek status verifikasi dan pengesahan berkas (SKCK, Izin Usaha, Lisensi Senjata WCL, Kehilangan STLK, atau Izin Acara). Masukkan Nama, NIK, atau Nomor Surat di kolom pencarian untuk mencetak/mengunduh dokumen Anda.')}
             </p>
           </div>
         </div>
@@ -157,10 +203,14 @@ export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
           <button
             type="button"
             onClick={onSwitchToCreateForm}
-            className="shrink-0 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-lg shadow-amber-950/50 active:scale-95"
+            className={`shrink-0 px-3.5 py-2 bg-gradient-to-r ${
+              isGovSector
+                ? 'from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 shadow-amber-950/50'
+                : 'from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 shadow-blue-950/50'
+            } text-white rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-lg active:scale-95`}
           >
             <PlusCircle className="w-4 h-4" />
-            <span>Input Permohonan Walk-In</span>
+            <span>{isGovSector ? 'Input Izin Pemerintah Walk-In' : 'Input Permohonan Kepolisian'}</span>
           </button>
         )}
       </div>
@@ -300,72 +350,80 @@ export const CitizenServiceRegisteredBoard: React.FC<Props> = ({
               onClick={() => setCategoryFilter('ALL')}
               className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
                 categoryFilter === 'ALL'
-                  ? 'bg-blue-600 text-white font-bold'
+                  ? (isGovSector ? 'bg-amber-600 text-white font-bold' : 'bg-blue-600 text-white font-bold')
                   : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
               }`}
             >
-              Semua ({documents.length})
+              {isGovSector ? `Semua Pemerintah (${sectorDocs.length})` : isPoliceSector ? `Semua Kepolisian (${sectorDocs.length})` : `Semua (${sectorDocs.length})`}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('SKCK')}
-              className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
-                categoryFilter === 'SKCK'
-                  ? 'bg-blue-600 text-white font-bold'
-                  : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
-              }`}
-            >
-              SKCK Polisi
-            </button>
+            {(!isGovSector) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('SKCK')}
+                  className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
+                    categoryFilter === 'SKCK'
+                      ? 'bg-blue-600 text-white font-bold'
+                      : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
+                  }`}
+                >
+                  SKCK Polisi
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('IZIN_USAHA')}
-              className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
-                categoryFilter === 'IZIN_USAHA'
-                  ? 'bg-amber-600 text-white font-bold'
-                  : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
-              }`}
-            >
-              Izin Usaha / NIB
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('IZIN_SENJATA')}
+                  className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
+                    categoryFilter === 'IZIN_SENJATA'
+                      ? 'bg-emerald-600 text-white font-bold'
+                      : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
+                  }`}
+                >
+                  Lisensi WCL Senjata
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('IZIN_SENJATA')}
-              className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
-                categoryFilter === 'IZIN_SENJATA'
-                  ? 'bg-emerald-600 text-white font-bold'
-                  : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
-              }`}
-            >
-              Lisensi WCL Senjata
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('SURAT_KEHILANGAN')}
+                  className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
+                    categoryFilter === 'SURAT_KEHILANGAN'
+                      ? 'bg-purple-600 text-white font-bold'
+                      : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
+                  }`}
+                >
+                  Kehilangan STLK
+                </button>
+              </>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('SURAT_KETERANGAN')}
-              className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
-                categoryFilter === 'SURAT_KETERANGAN'
-                  ? 'bg-purple-600 text-white font-bold'
-                  : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
-              }`}
-            >
-              Kehilangan STLK
-            </button>
+            {(!isPoliceSector) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('IZIN_USAHA')}
+                  className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
+                    categoryFilter === 'IZIN_USAHA'
+                      ? 'bg-amber-600 text-white font-bold'
+                      : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
+                  }`}
+                >
+                  Izin Usaha / NIB
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('IZIN_KERAMAIAN')}
-              className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
-                categoryFilter === 'IZIN_KERAMAIAN'
-                  ? 'bg-rose-600 text-white font-bold'
-                  : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
-              }`}
-            >
-              Izin Keramaian
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter('IZIN_KERAMAIAN')}
+                  className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap text-[11px] ${
+                    categoryFilter === 'IZIN_KERAMAIAN'
+                      ? 'bg-rose-600 text-white font-bold'
+                      : 'bg-[#090C12] text-gray-400 hover:text-white border border-gray-800'
+                  }`}
+                >
+                  Izin Keramaian
+                </button>
+              </>
+            )}
           </div>
 
           {/* SIGNATURE STATUS FILTER */}

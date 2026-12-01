@@ -122,6 +122,15 @@ export const AndroidMdtView: React.FC<Props> = ({
       badgeColor: 'bg-amber-950 text-amber-300 border-amber-600'
     },
     { 
+      id: 'citizen_portal', 
+      title: 'Layanan Warga Pemerintahan', 
+      desc: 'Izin Usaha (SIU/NIB), Izin Acara & Maklumat Negara',
+      icon: Globe, 
+      color: 'from-amber-600 to-orange-700',
+      badge: 'WARGA GOV',
+      badgeColor: 'bg-amber-950 text-amber-300 border-amber-600'
+    },
+    { 
       id: 'dmv', 
       title: 'Data Sipil & DMV Kependudukan', 
       desc: 'Cek KTP Warga, Catatan Kriminal & Izin Kendaraan',
@@ -223,10 +232,10 @@ export const AndroidMdtView: React.FC<Props> = ({
     },
     { 
       id: 'citizen_portal', 
-      title: 'Layanan Warga (SKCK & Izin Usaha)', 
-      desc: 'Penerbitan SKCK, Izin Usaha, & Dokumen Sipil',
+      title: 'Layanan Warga Kepolisian', 
+      desc: 'SKCK, WCL, STLK, DPO, Tilang & Impound HSPD',
       icon: Globe, 
-      color: 'from-emerald-600 to-teal-800'
+      color: 'from-blue-600 to-indigo-800'
     },
     { 
       id: 'vault', 

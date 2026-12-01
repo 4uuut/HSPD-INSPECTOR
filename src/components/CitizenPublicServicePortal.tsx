@@ -7,7 +7,7 @@ import {
   ExternalLink, FileCheck, HelpCircle, BadgeCheck, Zap, DollarSign,
   Car, Lock, Coffee, Wrench, GlassWater, ShoppingBag, Truck, Crosshair,
   Camera, Upload, Image as ImageIcon, ZoomIn, Trash2, Maximize2, PenTool,
-  Scale
+  Scale, Crown, Megaphone
 } from 'lucide-react';
 import { 
   OfficialDocument, 
@@ -16,13 +16,18 @@ import {
   OfficerProfile,
   BoloAlert,
   TrafficCitationRecord,
-  ImpoundRecord 
+  ImpoundRecord,
+  isGovernmentRank 
 } from '../types';
 import { 
   getGovernmentPermits, 
   addGovernmentPermit, 
   saveGovernmentPermits, 
-  GovernmentPermit 
+  GovernmentPermit,
+  getStateSecurityStatus,
+  getGovernmentAnnouncements,
+  StateSecurityStatus,
+  GovernmentAnnouncement 
 } from '../utils/governmentOperationsStorage';
 import { 
   getSavedOfficialDocuments, 
@@ -30,7 +35,7 @@ import {
   deleteOfficialDocument 
 } from '../utils/documentStorage';
 import { CitizenServiceSignatoryModal } from './CitizenServiceSignatoryModal';
-import { CitizenServiceRegisteredBoard } from './CitizenServiceRegisteredBoard';
+import { CitizenServiceRegisteredBoard, isPoliceCitizenDocument } from './CitizenServiceRegisteredBoard';
 import { CitizenPublicLookupViews } from './CitizenPublicLookupViews';
 import { CitizenPasalTransparencyView } from './CitizenPasalTransparencyView';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -46,23 +51,75 @@ import { OfficialSeal } from './OfficialSeals';
 import { HSPD_LOGO_URL } from '../assets/logo';
 import { getCustomBranding } from '../utils/brandingStorage';
 
-export type PortalTabType = 'registered' | 'skck' | 'business' | 'other' | 'wanted' | 'citations' | 'impounds' | 'pasal' | 'verify';
+export type CitizenServiceSector = 'POLICE' | 'GOVERNMENT';
+export type PortalTabType =
+  | 'registered'
+  | 'skck'
+  | 'wcl'
+  | 'stlk'
+  | 'business'
+  | 'event'
+  | 'gov_status'
+  | 'wanted'
+  | 'citations'
+  | 'impounds'
+  | 'pasal'
+  | 'verify';
+
+const POLICE_TABS: PortalTabType[] = ['registered', 'skck', 'wcl', 'stlk', 'wanted', 'citations', 'impounds', 'pasal', 'verify'];
+const GOVERNMENT_TABS: PortalTabType[] = ['registered', 'business', 'event', 'gov_status', 'verify'];
 
 interface Props {
   currentOfficer?: OfficerProfile | null;
   onBackToLogin?: () => void;
   initialTab?: PortalTabType;
+  initialSector?: CitizenServiceSector;
 }
 
 export const CitizenPublicServicePortal: React.FC<Props> = ({
   currentOfficer,
   onBackToLogin,
-  initialTab = 'skck'
+  initialTab,
+  initialSector
 }) => {
   const branding = getCustomBranding();
-  const [activeTab, setActiveTab] = useState<PortalTabType>(
-    currentOfficer ? 'registered' : initialTab
-  );
+
+  const resolvedInitialSector: CitizenServiceSector = initialSector
+    ? initialSector
+    : (initialTab === 'business' || initialTab === 'event' || initialTab === 'gov_status')
+    ? 'GOVERNMENT'
+    : currentOfficer && (currentOfficer.accountType === 'GOVERNMENT' || isGovernmentRank(currentOfficer.rank))
+    ? 'GOVERNMENT'
+    : 'POLICE';
+
+  const [activeSector, setActiveSector] = useState<CitizenServiceSector>(resolvedInitialSector);
+  const [activeTab, setActiveTab] = useState<PortalTabType>(() => {
+    if (initialTab) return initialTab;
+    if (currentOfficer) return 'registered';
+    return resolvedInitialSector === 'GOVERNMENT' ? 'business' : 'skck';
+  });
+
+  useEffect(() => {
+    if (initialSector) {
+      setActiveSector(initialSector);
+      if (initialTab) {
+        setActiveTab(initialTab);
+      } else if (currentOfficer) {
+        setActiveTab('registered');
+      } else {
+        setActiveTab(initialSector === 'GOVERNMENT' ? 'business' : 'skck');
+      }
+    }
+  }, [initialSector, initialTab, currentOfficer]);
+
+  const handleSwitchSector = (sector: CitizenServiceSector) => {
+    setActiveSector(sector);
+    if (sector === 'POLICE' && !POLICE_TABS.includes(activeTab)) {
+      setActiveTab(currentOfficer ? 'registered' : 'skck');
+    } else if (sector === 'GOVERNMENT' && !GOVERNMENT_TABS.includes(activeTab)) {
+      setActiveTab(currentOfficer ? 'registered' : 'business');
+    }
+  };
 
   // Database States
   const [arrestRecords, setArrestRecords] = useState<ArrestRecord[]>([]);
@@ -73,6 +130,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
   const [govPermits, setGovPermits] = useState<GovernmentPermit[]>([]);
   const [officialDocs, setOfficialDocs] = useState<OfficialDocument[]>([]);
   const [pasalCount, setPasalCount] = useState<number>(() => getSavedPasalList().length);
+  const [stateSecurity, setStateSecurity] = useState<StateSecurityStatus>(() => getStateSecurityStatus());
+  const [govAnnouncements, setGovAnnouncements] = useState<GovernmentAnnouncement[]>(() => getGovernmentAnnouncements());
 
   // Feedback States
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -104,7 +163,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
       el.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', checkTabScroll);
     };
-  }, [officialDocs, boloList, citations, impounds]);
+  }, [officialDocs, boloList, citations, impounds, activeSector]);
 
   useEffect(() => {
     const el = tabScrollRef.current;
@@ -114,7 +173,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
       activeBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
     checkTabScroll();
-  }, [activeTab]);
+  }, [activeTab, activeSector]);
 
   const scrollTabs = (direction: 'left' | 'right') => {
     const el = tabScrollRef.current;
@@ -149,6 +208,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
     setGovPermits(getGovernmentPermits());
     setOfficialDocs(getSavedOfficialDocuments());
     setPasalCount(getSavedPasalList().length);
+    setStateSecurity(getStateSecurityStatus());
+    setGovAnnouncements(getGovernmentAnnouncements());
   };
 
   useEffect(() => {
@@ -158,6 +219,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
     window.addEventListener('hspd-records-updated', handleSync);
     window.addEventListener('hspd-citizens-updated', handleSync);
     window.addEventListener('gov-permits-updated', handleSync);
+    window.addEventListener('gov-security-status-updated', handleSync);
+    window.addEventListener('gov-announcements-updated', handleSync);
     window.addEventListener('hspd-documents-updated', handleSync);
     window.addEventListener('hspd-impound-updated', handleSync);
     window.addEventListener('hspd-bolo-updated', handleSync);
@@ -168,6 +231,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
       window.removeEventListener('hspd-records-updated', handleSync);
       window.removeEventListener('hspd-citizens-updated', handleSync);
       window.removeEventListener('gov-permits-updated', handleSync);
+      window.removeEventListener('gov-security-status-updated', handleSync);
+      window.removeEventListener('gov-announcements-updated', handleSync);
       window.removeEventListener('hspd-documents-updated', handleSync);
       window.removeEventListener('hspd-impound-updated', handleSync);
       window.removeEventListener('hspd-bolo-updated', handleSync);
@@ -557,7 +622,6 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
   // ---------------------------------------------------------------------------
   // TAB 3: OTHER ESSENTIAL CITIZEN & GOVERNMENT PERMITS
   // ---------------------------------------------------------------------------
-  const [otherServiceType, setOtherServiceType] = useState<'WCL' | 'STLK' | 'EVENT'>('WCL');
   const [otherApplicantName, setOtherApplicantName] = useState('');
   const [otherApplicantNik, setOtherApplicantNik] = useState('');
   const [otherPhone, setOtherPhone] = useState('555-');
@@ -565,9 +629,13 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
   const [isSubmittingOther, setIsSubmittingOther] = useState(false);
   const [otherSuccessDoc, setOtherSuccessDoc] = useState<OfficialDocument | null>(null);
 
-  const handleGenerateOtherDoc = (e: React.FormEvent) => {
+  const handleGenerateOtherDoc = (e: React.FormEvent, explicitServiceType?: 'WCL' | 'STLK' | 'EVENT') => {
     e.preventDefault();
     if (!otherApplicantName.trim()) return;
+
+    const targetServiceType: 'WCL' | 'STLK' | 'EVENT' =
+      explicitServiceType ||
+      (activeTab === 'wcl' ? 'WCL' : activeTab === 'stlk' ? 'STLK' : 'EVENT');
 
     setIsSubmittingOther(true);
     const year = new Date().getFullYear();
@@ -575,8 +643,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
 
     let doc: OfficialDocument;
 
-    if (otherServiceType === 'WCL') {
-      const permitNumber = `WCL/GOV-LIC/${year}/${Math.floor(100 + Math.random() * 900)}`;
+    if (targetServiceType === 'WCL') {
+      const permitNumber = `WCL/HSPD-LIC/${year}/${Math.floor(100 + Math.random() * 900)}`;
       addGovernmentPermit({
         permitNumber,
         category: 'WEAPON',
@@ -589,8 +657,8 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         validUntil: `1 Tahun (Hingga ${year + 1})`,
         feeAmount: 25000,
         status: 'APPROVED',
-        approvedBy: currentOfficer?.name || 'Momo Hatakeyama',
-        approvedByRank: currentOfficer?.rank || 'PRESIDENT [RANK 6]',
+        approvedBy: currentOfficer?.name || 'Jackie Xianlao',
+        approvedByRank: currentOfficer?.rank || 'CHIEF OF POLICE [COP]',
         approvedAt: Date.now(),
         notes: 'Telah lolos verifikasi SKCK Bebas Kriminalitas dari Kepolisian HSPD.'
       });
@@ -604,11 +672,11 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         subject: 'Lisensi Hak Membawa Senjata Api Kategori Perlindungan Diri',
         date: dateFormatted,
         validUntil: `1 (Satu) Tahun - Hingga ${year + 1}`,
-        location: 'Markas Besar Kepolisian HSPD & Kantor Sekretariat Negara',
-        issuerName: currentOfficer?.name || 'Leoarnd Neave',
-        issuerBadge: currentOfficer?.badge || '#001',
-        issuerRank: currentOfficer?.rank || 'CHIEF OF POLICE [COP]',
-        issuerRole: 'Kepala Kepolisian & Otoritas Lisensi Senjata Api',
+        location: 'Markas Besar Kepolisian HSPD - Divisi Lisensi Senjata Api',
+        issuerName: currentOfficer?.name || 'Raymond Holt',
+        issuerBadge: currentOfficer?.badge || '#401',
+        issuerRank: currentOfficer?.rank || 'CAPTAIN [CPT]',
+        issuerRole: 'Kepala Divisi Pengawasan Senjata Api & Amunisi HSPD',
         recipientName: otherApplicantName.trim(),
         recipientId: otherApplicantNik.trim() || `CID-${Math.floor(10000000 + Math.random() * 90000000)}`,
         recipientPhone: otherPhone.trim(),
@@ -638,15 +706,15 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         showWatermark: true,
         showQrVerification: true,
         showIssuerSignature: true,
-        issuerSignatureTitle: 'Otoritas Lisensi Senjata Api,',
-        issuerSignatureName: currentOfficer?.name || 'Leoarnd Neave',
-        issuerSignatureSubtitle: 'CHIEF OF POLICE [COP]',
+        issuerSignatureTitle: 'Otoritas Lisensi Senjata Api HSPD,',
+        issuerSignatureName: currentOfficer?.name || 'Raymond Holt',
+        issuerSignatureSubtitle: currentOfficer?.rank || 'CAPTAIN [CPT]',
         issuerSignatureStyle: 'formal',
         recipientSignatureTitle: 'Pemegang Lisensi,',
         recipientSignatureName: otherApplicantName.trim(),
         recipientSignatureStyle: 'handwriting1'
       };
-    } else if (otherServiceType === 'STLK') {
+    } else if (targetServiceType === 'STLK') {
       const reportNum = `STLK/HSPD-SPKT/${year}/${Math.floor(1000 + Math.random() * 9000)}`;
       doc = {
         id: `stlk-${Date.now()}`,
@@ -699,7 +767,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         recipientSignatureStyle: 'handwriting1'
       };
     } else {
-      // EVENT PERMIT
+      // EVENT PERMIT (GOVERNMENT)
       const permitNum = `EVT/GOV-EXEC/${year}/${Math.floor(100 + Math.random() * 900)}`;
       addGovernmentPermit({
         permitNumber: permitNum,
@@ -728,7 +796,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         subject: `Izin Keramaian Kegiatan: ${otherDetails.trim() || 'Kegiatan Publik'}`,
         date: dateFormatted,
         validUntil: 'Sesuai Jadwal Rangkaian Acara Resmi',
-        location: 'Sekretariat Pemerintahan & Markas Besar HSPD',
+        location: 'Sekretariat Pemerintahan & Balai Kota HighState',
         issuerName: currentOfficer?.name || 'Momo Hatakeyama',
         issuerBadge: currentOfficer?.badge || '#GOV-01',
         issuerRank: currentOfficer?.rank || 'PRESIDENT [RANK 6]',
@@ -758,11 +826,11 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         closingText: 'Surat izin keramaian ini diterbitkan untuk dipergunakan sesuai jadwal yang disepakati.',
         notes: 'Izin dibatalkan seketika apabila terjadi kerusuhan atau pelanggaran hukum di lokasi.',
         primarySeal: 'PRESIDENTIAL_SEAL',
-        secondarySeal: 'HSPD_OFFICIAL',
+        secondarySeal: 'GOVERNMENT_SEAL',
         showWatermark: true,
         showQrVerification: true,
         showIssuerSignature: true,
-        issuerSignatureTitle: 'Otoritas Perizinan Terpadu,',
+        issuerSignatureTitle: 'Otoritas Perizinan Terpadu Balai Kota,',
         issuerSignatureName: currentOfficer?.name || 'Momo Hatakeyama',
         issuerSignatureSubtitle: 'PRESIDENT [RANK 6]',
         issuerSignatureStyle: 'formal',
@@ -779,8 +847,11 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
     setIsSubmittingOther(false);
   };
 
+  const policeDocsCount = useMemo(() => officialDocs.filter(isPoliceCitizenDocument).length, [officialDocs]);
+  const govDocsCount = useMemo(() => officialDocs.filter(d => !isPoliceCitizenDocument(d)).length, [officialDocs]);
+
   // ---------------------------------------------------------------------------
-  // TAB 4: VERIFIKASI KEASLIAN DOKUMEN PUBLIK
+  // TAB VERIFIKASI KEASLIAN DOKUMEN PUBLIK (TERPISAH KEPOLISIAN VS PEMERINTAH)
   // ---------------------------------------------------------------------------
   const [verifyQuery, setVerifyQuery] = useState('');
   
@@ -788,22 +859,37 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
     const q = verifyQuery.trim().toLowerCase();
     if (!q) return { docs: [], permits: [] };
 
-    const matchedDocs = officialDocs.filter(d => 
+    const sectorScopedDocs = officialDocs.filter(d =>
+      activeSector === 'POLICE' ? isPoliceCitizenDocument(d) : !isPoliceCitizenDocument(d)
+    );
+
+    const matchedDocs = sectorScopedDocs.filter(d => 
       d.docNumber.toLowerCase().includes(q) ||
       d.recipientName.toLowerCase().includes(q) ||
       (d.recipientId || '').toLowerCase().includes(q) ||
       d.title.toLowerCase().includes(q)
     );
 
-    const matchedPermits = govPermits.filter(p => 
-      p.permitNumber.toLowerCase().includes(q) ||
-      p.applicantName.toLowerCase().includes(q) ||
-      p.applicantId.toLowerCase().includes(q) ||
-      p.title.toLowerCase().includes(q)
-    );
+    const matchedPermits = activeSector === 'GOVERNMENT'
+      ? govPermits
+          .filter(p => p.category !== 'WEAPON')
+          .filter(p => 
+            p.permitNumber.toLowerCase().includes(q) ||
+            p.applicantName.toLowerCase().includes(q) ||
+            p.applicantId.toLowerCase().includes(q) ||
+            p.title.toLowerCase().includes(q)
+          )
+      : govPermits
+          .filter(p => p.category === 'WEAPON')
+          .filter(p => 
+            p.permitNumber.toLowerCase().includes(q) ||
+            p.applicantName.toLowerCase().includes(q) ||
+            p.applicantId.toLowerCase().includes(q) ||
+            p.title.toLowerCase().includes(q)
+          );
 
     return { docs: matchedDocs, permits: matchedPermits };
-  }, [verifyQuery, officialDocs, govPermits]);
+  }, [verifyQuery, officialDocs, govPermits, activeSector]);
 
   // Handle Export Document as Image
   const handleExportImage = async (elementId: string, filename: string) => {
@@ -976,41 +1062,82 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
 
       {/* TOP CITIZEN SERVICE HEADER */}
       <header className="sticky top-0 z-30 bg-[#0F131D]/95 backdrop-blur-md border-b border-gray-800 shadow-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="relative shrink-0 flex items-center -space-x-2">
-              <img
-                src={branding.logoUrl || HSPD_LOGO_URL}
-                alt="HSPD Logo"
-                className="w-10 h-10 rounded-full object-contain drop-shadow-md border border-amber-500/50 bg-black/70 p-0.5 relative z-10"
-              />
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-700 to-amber-500 flex items-center justify-center text-white border border-amber-400/60 shadow-md relative z-0">
-                <Building2 className="w-5 h-5 text-amber-100" />
-              </div>
+            <div className="relative shrink-0 flex items-center">
+              {activeSector === 'POLICE' ? (
+                <img
+                  src={branding.logoUrl || HSPD_LOGO_URL}
+                  alt="HSPD Logo"
+                  className="w-10 h-10 rounded-full object-contain drop-shadow-md border border-blue-500/60 bg-black/70 p-0.5"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-700 to-yellow-500 flex items-center justify-center text-white border border-amber-400/70 shadow-md">
+                  <Crown className="w-5 h-5 text-amber-100" />
+                </div>
+              )}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-bold text-sm sm:text-base text-white tracking-tight flex items-center gap-1.5 font-sans">
-                  PORTAL LAYANAN WARGA SIPIL & PERIZINAN RESMI
+                  {activeSector === 'POLICE'
+                    ? 'PORTAL LAYANAN WARGA KEPOLISIAN (HSPD)'
+                    : 'PORTAL LAYANAN WARGA PEMERINTAHAN (BALAI KOTA)'}
                 </h1>
-                <span className="text-[10px] font-mono bg-emerald-950 text-emerald-400 border border-emerald-700/60 px-2 py-0.5 rounded font-bold">
-                  TERHUBUNG 24/7
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold border ${
+                  activeSector === 'POLICE'
+                    ? 'bg-blue-950/90 text-blue-300 border-blue-700/60'
+                    : 'bg-amber-950/90 text-amber-300 border-amber-700/60'
+                }`}>
+                  {activeSector === 'POLICE' ? 'HSPD PUBLIC DESK' : 'PEMERINTAH NEGARA'}
                 </span>
               </div>
               <p className="text-[11px] text-gray-400 font-mono flex items-center gap-2">
-                <span>Database HSPD CAD/MDT & Administrasi Pemerintahan Terpadu</span>
-                <span className="text-gray-600 hidden sm:inline">•</span>
-                <span className="text-amber-400/90 font-semibold hidden sm:inline">HighState Public Gateway</span>
+                <span>
+                  {activeSector === 'POLICE'
+                    ? 'SKCK, Lisensi Senjata (WCL), STLK, DPO, Tilang, Impound & KUHP'
+                    : 'Izin Usaha (SIU/NIB), Izin Acara Publik, Maklumat & Status Keamanan Negara'}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* 2-INSTITUTION SECTOR SWITCHER + BACK TO LOGIN */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#090C12] border border-gray-800 shadow-inner">
+              <button
+                type="button"
+                id="btn-sector-police"
+                onClick={() => handleSwitchSector('POLICE')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  activeSector === 'POLICE'
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-950/60'
+                    : 'text-gray-400 hover:text-blue-300 hover:bg-blue-950/30'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Layanan Kepolisian</span>
+              </button>
+              <button
+                type="button"
+                id="btn-sector-government"
+                onClick={() => handleSwitchSector('GOVERNMENT')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  activeSector === 'GOVERNMENT'
+                    ? 'bg-amber-600 text-white shadow-md shadow-amber-950/60'
+                    : 'text-gray-400 hover:text-amber-300 hover:bg-amber-950/30'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Layanan Pemerintahan</span>
+              </button>
+            </div>
+
             {onBackToLogin && (
               <button
                 type="button"
                 onClick={onBackToLogin}
-                className="px-3 py-1.5 bg-gray-800/90 hover:bg-gray-700 text-gray-200 border border-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow"
+                className="px-3 py-1.5 bg-gray-800/90 hover:bg-gray-700 text-gray-200 border border-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden sm:inline">Akses Login Petugas</span>
@@ -1021,7 +1148,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         </div>
 
         {/* NAVIGATION SLIDE TABS DENGAN KONTROL SCROLL KANAN & KIRI */}
-        <div className="relative border-t border-gray-800/80 bg-[#0d121c]/95">
+        <div className={`relative border-t bg-[#0d121c]/95 ${activeSector === 'POLICE' ? 'border-blue-900/40' : 'border-amber-900/40'}`}>
           <div className="max-w-7xl mx-auto px-2 sm:px-4 flex items-center relative gap-1.5 py-1.5">
             {/* Tombol Geser Kiri */}
             <button
@@ -1040,171 +1167,256 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
               <span className="hidden sm:inline font-mono text-[10px]">Kiri</span>
             </button>
 
-            {/* Fade overlay Kiri saat ada tab tersembunyi di kiri */}
             {canScrollLeft && (
               <div className="pointer-events-none absolute left-14 sm:left-18 top-0 bottom-0 w-8 bg-gradient-to-r from-[#0d121c] to-transparent z-10" />
             )}
 
-            {/* Scrollable Container Tab Menu */}
+            {/* Scrollable Container Tab Menu - Scoped strictly by activeSector */}
             <div
               ref={tabScrollRef}
               onWheel={handleTabsWheel}
               className="flex-1 flex overflow-x-auto gap-2 py-1 px-1 text-xs font-medium scroll-smooth scrollbar-thin scrollbar-thumb-gray-700/80 hover:scrollbar-thumb-blue-500 scrollbar-track-transparent"
               style={{ scrollBehavior: 'smooth' }}
             >
-              {/* TAB 0: DATA DOKUMEN & PERIZINAN TERDAFTAR RESMI */}
-              <button
-                type="button"
-                data-tab-id="registered"
-                onClick={() => setActiveTab('registered')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'registered'
-                    ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-900/40 ring-1 ring-blue-400/50'
-                    : 'text-blue-300 hover:text-white hover:bg-blue-950/60 border border-blue-800/40'
-                }`}
-              >
-                <FileCheck className="w-4 h-4 text-blue-400" />
-                <span>{currentOfficer ? '📋 Data Surat Terdaftar & TTD (HSPD / Gov)' : '📄 Lacak & Unduh Surat Saya'}</span>
-                <span className="text-[10px] font-mono bg-blue-950 text-blue-300 px-1.5 py-0.2 rounded border border-blue-700 font-bold">
-                  {(officialDocs || []).length}
-                </span>
-              </button>
+              {activeSector === 'POLICE' ? (
+                <>
+                  {/* POLICE TAB 0: ARSIP SURAT KEPOLISIAN TERDAFTAR */}
+                  <button
+                    type="button"
+                    data-tab-id="registered"
+                    onClick={() => setActiveTab('registered')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'registered'
+                        ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-900/40 ring-1 ring-blue-400/50'
+                        : 'text-blue-300 hover:text-white hover:bg-blue-950/60 border border-blue-800/40'
+                    }`}
+                  >
+                    <FileCheck className="w-4 h-4 text-blue-300" />
+                    <span>{currentOfficer ? '📋 Arsip Surat Kepolisian & TTD' : '📄 Lacak & Unduh Surat Polisi'}</span>
+                    <span className="text-[10px] font-mono bg-blue-950 text-blue-300 px-1.5 py-0.2 rounded border border-blue-700 font-bold">
+                      {policeDocsCount}
+                    </span>
+                  </button>
 
-              {/* TAB 1: SKCK ONLINE */}
-              <button
-                type="button"
-                data-tab-id="skck"
-                onClick={() => setActiveTab('skck')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'skck'
-                    ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-900/40'
-                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
-                }`}
-              >
-                <Shield className="w-4 h-4" />
-                <span>{currentOfficer ? '➕ Input SKCK Walk-In' : 'Penerbitan SKCK Online (HSPD)'}</span>
-              </button>
+                  {/* POLICE TAB 1: SKCK ONLINE */}
+                  <button
+                    type="button"
+                    data-tab-id="skck"
+                    onClick={() => setActiveTab('skck')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'skck'
+                        ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-900/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Shield className="w-4 h-4" />
+                    <span>{currentOfficer ? '➕ Input SKCK Walk-In' : 'Penerbitan SKCK Online'}</span>
+                  </button>
 
-              {/* TAB 2: IZIN USAHA */}
-              <button
-                type="button"
-                data-tab-id="business"
-                onClick={() => setActiveTab('business')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'business'
-                    ? 'bg-amber-600 text-white font-bold shadow-lg shadow-amber-950/40'
-                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                <span>{currentOfficer ? '➕ Input Izin Usaha Walk-In' : 'Surat Izin Usaha / NIB (Pemerintah)'}</span>
-              </button>
+                  {/* POLICE TAB 2: LISENSI SENJATA API (WCL) */}
+                  <button
+                    type="button"
+                    data-tab-id="wcl"
+                    onClick={() => setActiveTab('wcl')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'wcl'
+                        ? 'bg-sky-600 text-white font-bold shadow-lg shadow-sky-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Crosshair className="w-4 h-4" />
+                    <span>{currentOfficer ? '➕ Input Izin Senjata (WCL)' : 'Lisensi Senjata Api (WCL)'}</span>
+                  </button>
 
-              {/* TAB 3: LAYANAN LAIN */}
-              <button
-                type="button"
-                data-tab-id="other"
-                onClick={() => setActiveTab('other')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'other'
-                    ? 'bg-emerald-600 text-white font-bold shadow-lg shadow-emerald-950/40'
-                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
-                }`}
-              >
-                <FileText className="w-4 h-4" />
-                <span>{currentOfficer ? '➕ Input Izin Lain (WCL/STLK)' : 'Layanan Lain (WCL, STLK, Acara)'}</span>
-              </button>
+                  {/* POLICE TAB 3: LAPOR KEHILANGAN (STLK SPKT) */}
+                  <button
+                    type="button"
+                    data-tab-id="stlk"
+                    onClick={() => setActiveTab('stlk')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'stlk'
+                        ? 'bg-indigo-600 text-white font-bold shadow-lg shadow-indigo-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>{currentOfficer ? '➕ Input STLK Kehilangan' : 'Lapor Kehilangan (STLK)'}</span>
+                  </button>
 
-              {/* TAB 4: CEK BURONAN / DPO (BOLO) */}
-              <button
-                type="button"
-                data-tab-id="wanted"
-                onClick={() => setActiveTab('wanted')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'wanted'
-                    ? 'bg-red-600 text-white font-bold shadow-lg shadow-red-950/50 ring-1 ring-red-400'
-                    : 'text-red-300 hover:text-white hover:bg-red-950/50 border border-red-900/50'
-                }`}
-              >
-                <ShieldAlert className="w-4 h-4 text-red-400" />
-                <span>🚨 Cek Status Buronan (DPO)</span>
-                <span className="text-[10px] font-mono bg-red-950 text-red-300 px-1.5 py-0.2 rounded border border-red-800 font-bold">
-                  {(boloList || []).filter(b => b.active).length + (citizens || []).filter(c => c.isWantedBolo && !(boloList || []).some(b => b.active && b.title.toLowerCase().includes(c.fullName.toLowerCase()))).length}
-                </span>
-              </button>
+                  {/* POLICE TAB 4: CEK BURONAN / DPO */}
+                  <button
+                    type="button"
+                    data-tab-id="wanted"
+                    onClick={() => setActiveTab('wanted')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'wanted'
+                        ? 'bg-red-600 text-white font-bold shadow-lg shadow-red-950/50 ring-1 ring-red-400'
+                        : 'text-red-300 hover:text-white hover:bg-red-950/50 border border-red-900/50'
+                    }`}
+                  >
+                    <ShieldAlert className="w-4 h-4 text-red-400" />
+                    <span>🚨 Cek Status Buronan (DPO)</span>
+                    <span className="text-[10px] font-mono bg-red-950 text-red-300 px-1.5 py-0.2 rounded border border-red-800 font-bold">
+                      {(boloList || []).filter(b => b.active).length + (citizens || []).filter(c => c.isWantedBolo && !(boloList || []).some(b => b.active && b.title.toLowerCase().includes(c.fullName.toLowerCase()))).length}
+                    </span>
+                  </button>
 
-              {/* TAB 5: CEK NAMA KENA TILANG */}
-              <button
-                type="button"
-                data-tab-id="citations"
-                onClick={() => setActiveTab('citations')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'citations'
-                    ? 'bg-amber-600 text-white font-bold shadow-lg shadow-amber-950/50 ring-1 ring-amber-400'
-                    : 'text-amber-300 hover:text-white hover:bg-amber-950/50 border border-amber-900/50'
-                }`}
-              >
-                <FileText className="w-4 h-4 text-amber-400" />
-                <span>🚦 Cek Tilang Warga</span>
-                <span className="text-[10px] font-mono bg-amber-950 text-amber-300 px-1.5 py-0.2 rounded border border-amber-800 font-bold">
-                  {(citations || []).length}
-                </span>
-              </button>
+                  {/* POLICE TAB 5: CEK TILANG WARGA */}
+                  <button
+                    type="button"
+                    data-tab-id="citations"
+                    onClick={() => setActiveTab('citations')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'citations'
+                        ? 'bg-amber-600 text-white font-bold shadow-lg shadow-amber-950/50 ring-1 ring-amber-400'
+                        : 'text-amber-300 hover:text-white hover:bg-amber-950/50 border border-amber-900/50'
+                    }`}
+                  >
+                    <FileText className="w-4 h-4 text-amber-400" />
+                    <span>🚦 Cek Tilang Warga</span>
+                    <span className="text-[10px] font-mono bg-amber-950 text-amber-300 px-1.5 py-0.2 rounded border border-amber-800 font-bold">
+                      {(citations || []).length}
+                    </span>
+                  </button>
 
-              {/* TAB 6: CEK KENDARAAN IMPOUND (SENJATA ILEGAL / MERAMPOK) */}
-              <button
-                type="button"
-                data-tab-id="impounds"
-                onClick={() => setActiveTab('impounds')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'impounds'
-                    ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-950/50 ring-1 ring-blue-400'
-                    : 'text-blue-300 hover:text-white hover:bg-blue-950/50 border border-blue-900/50'
-                }`}
-              >
-                <Car className="w-4 h-4 text-blue-400" />
-                <span>🚗 Kendaraan Impound (Senjata/Rampok)</span>
-                <span className="text-[10px] font-mono bg-blue-950 text-blue-300 px-1.5 py-0.2 rounded border border-blue-800 font-bold">
-                  {(impounds || []).length}
-                </span>
-              </button>
+                  {/* POLICE TAB 6: CEK KENDARAAN IMPOUND */}
+                  <button
+                    type="button"
+                    data-tab-id="impounds"
+                    onClick={() => setActiveTab('impounds')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'impounds'
+                        ? 'bg-blue-600 text-white font-bold shadow-lg shadow-blue-950/50 ring-1 ring-blue-400'
+                        : 'text-blue-300 hover:text-white hover:bg-blue-950/50 border border-blue-900/50'
+                    }`}
+                  >
+                    <Car className="w-4 h-4 text-blue-400" />
+                    <span>🚗 Kendaraan Impound</span>
+                    <span className="text-[10px] font-mono bg-blue-950 text-blue-300 px-1.5 py-0.2 rounded border border-blue-800 font-bold">
+                      {(impounds || []).length}
+                    </span>
+                  </button>
 
-              {/* TAB 7: PASAL KUHP & KALKULATOR DENDA WARGA */}
-              <button
-                type="button"
-                id="tab-btn-citizen-pasal"
-                data-tab-id="pasal"
-                onClick={() => setActiveTab('pasal')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'pasal'
-                    ? 'bg-cyan-600 text-white font-bold shadow-lg shadow-cyan-950/50 ring-1 ring-cyan-400'
-                    : 'text-cyan-300 hover:text-white hover:bg-cyan-950/50 border border-cyan-900/50'
-                }`}
-              >
-                <Scale className="w-4 h-4 text-cyan-400" />
-                <span>⚖️ KUHP & Hitung Denda Warga</span>
-                <span className="text-[10px] font-mono bg-cyan-950 text-cyan-300 px-1.5 py-0.2 rounded border border-cyan-800 font-bold">
-                  {pasalCount}
-                </span>
-              </button>
+                  {/* POLICE TAB 7: PASAL KUHP & KALKULATOR DENDA */}
+                  <button
+                    type="button"
+                    id="tab-btn-citizen-pasal"
+                    data-tab-id="pasal"
+                    onClick={() => setActiveTab('pasal')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'pasal'
+                        ? 'bg-cyan-600 text-white font-bold shadow-lg shadow-cyan-950/50 ring-1 ring-cyan-400'
+                        : 'text-cyan-300 hover:text-white hover:bg-cyan-950/50 border border-cyan-900/50'
+                    }`}
+                  >
+                    <Scale className="w-4 h-4 text-cyan-400" />
+                    <span>⚖️ KUHP & Hitung Denda</span>
+                    <span className="text-[10px] font-mono bg-cyan-950 text-cyan-300 px-1.5 py-0.2 rounded border border-cyan-800 font-bold">
+                      {pasalCount}
+                    </span>
+                  </button>
 
-              {/* TAB 8: CEK KEASLIAN & STATUS SURAT */}
-              <button
-                type="button"
-                data-tab-id="verify"
-                onClick={() => setActiveTab('verify')}
-                className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  activeTab === 'verify'
-                    ? 'bg-purple-600 text-white font-bold shadow-lg shadow-purple-950/40'
-                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
-                }`}
-              >
-                <Search className="w-4 h-4" />
-                <span>Cek Keaslian & Status Surat</span>
-              </button>
+                  {/* POLICE TAB 8: VERIFIKASI SURAT KEPOLISIAN */}
+                  <button
+                    type="button"
+                    data-tab-id="verify"
+                    onClick={() => setActiveTab('verify')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'verify'
+                        ? 'bg-purple-600 text-white font-bold shadow-lg shadow-purple-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Search className="w-4 h-4" />
+                    <span>Verifikasi Surat Polisi</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  {/* GOVERNMENT TAB 0: ARSIP PERIZINAN PEMERINTAH TERDAFTAR */}
+                  <button
+                    type="button"
+                    data-tab-id="registered"
+                    onClick={() => setActiveTab('registered')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'registered'
+                        ? 'bg-amber-600 text-white font-bold shadow-lg shadow-amber-900/40 ring-1 ring-amber-400/50'
+                        : 'text-amber-300 hover:text-white hover:bg-amber-950/50 border border-amber-800/40'
+                    }`}
+                  >
+                    <FileCheck className="w-4 h-4 text-amber-300" />
+                    <span>{currentOfficer ? '📋 Arsip Perizinan Pemerintah & TTD' : '📄 Lacak & Unduh Izin Pemerintah'}</span>
+                    <span className="text-[10px] font-mono bg-amber-950 text-amber-300 px-1.5 py-0.2 rounded border border-amber-700 font-bold">
+                      {govDocsCount}
+                    </span>
+                  </button>
+
+                  {/* GOVERNMENT TAB 1: SURAT IZIN USAHA / NIB */}
+                  <button
+                    type="button"
+                    data-tab-id="business"
+                    onClick={() => setActiveTab('business')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'business'
+                        ? 'bg-amber-600 text-white font-bold shadow-lg shadow-amber-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Building2 className="w-4 h-4" />
+                    <span>{currentOfficer ? '➕ Input Izin Usaha Walk-In' : 'Surat Izin Usaha / NIB'}</span>
+                  </button>
+
+                  {/* GOVERNMENT TAB 2: IZIN KERAMAIAN & ACARA PUBLIK */}
+                  <button
+                    type="button"
+                    data-tab-id="event"
+                    onClick={() => setActiveTab('event')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'event'
+                        ? 'bg-purple-600 text-white font-bold shadow-lg shadow-purple-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Award className="w-4 h-4" />
+                    <span>{currentOfficer ? '➕ Input Izin Acara Walk-In' : 'Izin Keramaian & Acara Publik'}</span>
+                  </button>
+
+                  {/* GOVERNMENT TAB 3: MAKLUMAT, JAM MALAM & KEAMANAN NEGARA */}
+                  <button
+                    type="button"
+                    data-tab-id="gov_status"
+                    onClick={() => setActiveTab('gov_status')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'gov_status'
+                        ? 'bg-emerald-600 text-white font-bold shadow-lg shadow-emerald-950/40'
+                        : 'text-emerald-300 hover:text-white hover:bg-emerald-950/40 border border-emerald-800/40'
+                    }`}
+                  >
+                    <Megaphone className="w-4 h-4" />
+                    <span>📢 Maklumat & Status Negara</span>
+                    <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 px-1.5 py-0.2 rounded border border-emerald-700 font-bold">
+                      {govAnnouncements.length}
+                    </span>
+                  </button>
+
+                  {/* GOVERNMENT TAB 4: VERIFIKASI IZIN PEMERINTAH */}
+                  <button
+                    type="button"
+                    data-tab-id="verify"
+                    onClick={() => setActiveTab('verify')}
+                    className={`px-3.5 py-1.5 rounded-lg flex items-center gap-2 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                      activeTab === 'verify'
+                        ? 'bg-purple-600 text-white font-bold shadow-lg shadow-purple-950/40'
+                        : 'text-gray-300 hover:text-white hover:bg-gray-800/60'
+                    }`}
+                  >
+                    <Search className="w-4 h-4" />
+                    <span>Verifikasi Izin Pemerintah</span>
+                  </button>
+                </>
+              )}
             </div>
 
-            {/* Fade overlay Kanan saat ada tab tersembunyi di kanan */}
             {canScrollRight && (
               <div className="pointer-events-none absolute right-16 sm:right-24 top-0 bottom-0 w-8 bg-gradient-to-l from-[#0d121c] to-transparent z-10" />
             )}
@@ -1219,7 +1431,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
                   ? 'bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-600 hover:to-indigo-500 text-white border-blue-400 shadow-lg shadow-blue-950/60 cursor-pointer active:scale-95 ring-1 ring-blue-400/50 animate-pulse-subtle'
                   : 'bg-gray-900/40 text-gray-600 border-gray-800/40 opacity-40 cursor-not-allowed'
               }`}
-              title="Geser menu layanan ke kanan (DPO, Tilang, Impound, KUHP, dll)"
+              title="Geser menu layanan ke kanan"
               aria-label="Geser ke kanan"
             >
               <span className="font-mono text-[10px]">Kanan</span>
@@ -1234,49 +1446,86 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         <div className="bg-[#0B0E14] border-b border-gray-800/90 py-2.5 px-4 sm:px-6">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 text-gray-300">
-              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="font-semibold text-white">Layanan Pengecekan Cepat Warga:</span>
-              <span className="text-gray-400 hidden md:inline">Cari status hukum, denda tilang, mobil disita, atau hitung denda pasal</span>
+              <Sparkles className={`w-4 h-4 shrink-0 ${activeSector === 'POLICE' ? 'text-blue-400' : 'text-amber-400'}`} />
+              <span className="font-semibold text-white">
+                {activeSector === 'POLICE' ? 'Akses Cepat Layanan Kepolisian:' : 'Akses Cepat Layanan Pemerintahan:'}
+              </span>
+              <span className="text-gray-400 hidden md:inline">
+                {activeSector === 'POLICE'
+                  ? 'SKCK, Laporan Kehilangan, Cek Buronan, Tilang, Impound & Kalkulator Pasal'
+                  : 'Izin Usaha (SIU/NIB), Izin Keramaian, Info Jam Malam & Verifikasi Izin Negara'}
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                id="quick-shortcut-pasal-calc"
-                onClick={() => setActiveTab('pasal')}
-                className="px-3 py-1.5 bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-700/70 text-cyan-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow"
-              >
-                <Scale className="w-3.5 h-3.5 text-cyan-400" />
-                <span>⚖️ Cek Pasal & Hitung Total Denda</span>
-              </button>
+            {activeSector === 'POLICE' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="quick-shortcut-pasal-calc"
+                  onClick={() => setActiveTab('pasal')}
+                  className="px-3 py-1.5 bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-700/70 text-cyan-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <Scale className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>⚖️ Cek Pasal & Denda</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('wanted')}
-                className="px-3 py-1.5 bg-red-950/70 hover:bg-red-900 border border-red-700/60 text-red-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow"
-              >
-                <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
-                <span>Cari Status Buronan (DPO)</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('wanted')}
+                  className="px-3 py-1.5 bg-red-950/70 hover:bg-red-900 border border-red-700/60 text-red-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+                  <span>Cek Buronan (DPO)</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('citations')}
-                className="px-3 py-1.5 bg-amber-950/70 hover:bg-amber-900 border border-amber-700/60 text-amber-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow"
-              >
-                <FileText className="w-3.5 h-3.5 text-amber-400" />
-                <span>Cari Nama Kena Tilang</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('citations')}
+                  className="px-3 py-1.5 bg-amber-950/70 hover:bg-amber-900 border border-amber-700/60 text-amber-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Cek Tilang</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('impounds')}
-                className="px-3 py-1.5 bg-blue-950/70 hover:bg-blue-900 border border-blue-700/60 text-blue-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow"
-              >
-                <Car className="w-3.5 h-3.5 text-blue-400" />
-                <span>Cari Kendaraan Impound</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('impounds')}
+                  className="px-3 py-1.5 bg-blue-950/70 hover:bg-blue-900 border border-blue-700/60 text-blue-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <Car className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Kendaraan Impound</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('business')}
+                  className="px-3 py-1.5 bg-amber-950/80 hover:bg-amber-900 border border-amber-700/70 text-amber-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <Building2 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Ajukan Izin Usaha (SIU/NIB)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('event')}
+                  className="px-3 py-1.5 bg-purple-950/70 hover:bg-purple-900 border border-purple-700/60 text-purple-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <Award className="w-3.5 h-3.5 text-purple-400" />
+                  <span>Ajukan Izin Acara Publik</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('gov_status')}
+                  className="px-3 py-1.5 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-200 rounded-lg font-semibold flex items-center gap-1.5 transition shadow cursor-pointer"
+                >
+                  <Megaphone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Maklumat & Jam Malam</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1285,12 +1534,13 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 relative z-10">
 
         {/* ========================================================================= */}
-        {/* TAB 0: DATA DOKUMEN TERDAFTAR RESMI & PENGESAHAN TTD (HSPD & PEMERINTAHAN) */}
+        {/* TAB 0: DATA DOKUMEN TERDAFTAR RESMI & PENGESAHAN TTD (TERPISAH PER SEKTOR) */}
         {/* ========================================================================= */}
         {activeTab === 'registered' && (
           <CitizenServiceRegisteredBoard
             documents={officialDocs}
             currentOfficer={currentOfficer}
+            sectorFilter={activeSector}
             onOpenSignatoryModal={(doc) => setSelectedSignatoryDoc(doc)}
             onOpenPrintPreview={(doc) => setPreviewDoc(doc)}
             onOpenLightbox={(item) => setLightboxItem(item)}
@@ -1298,7 +1548,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
               const updated = deleteOfficialDocument(docId);
               setOfficialDocs(updated);
             }}
-            onSwitchToCreateForm={() => setActiveTab('skck')}
+            onSwitchToCreateForm={() => setActiveTab(activeSector === 'GOVERNMENT' ? 'business' : 'skck')}
             onRefreshData={() => loadDatabases()}
           />
         )}
@@ -2260,203 +2510,367 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 3: LAYANAN LAIN (WCL SENJATA, LAPOR KEHILANGAN STLK, IZIN ACARA) */}
+        {/* TAB KEPOLISIAN & PEMERINTAH KHUSUS: WCL (POLISI), STLK (POLISI), EVENT (GOV) */}
         {/* ========================================================================= */}
-        {activeTab === 'other' && (
+        {(activeTab === 'wcl' || activeTab === 'stlk' || activeTab === 'event') && (() => {
+          const isWcl = activeTab === 'wcl';
+          const isStlk = activeTab === 'stlk';
+          const serviceCode: 'WCL' | 'STLK' | 'EVENT' = isWcl ? 'WCL' : isStlk ? 'STLK' : 'EVENT';
+
+          return (
+            <div className="space-y-6">
+              <div className={`border rounded-xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
+                isWcl
+                  ? 'bg-gradient-to-r from-sky-950/70 via-[#111827] to-blue-950/70 border-sky-800/50'
+                  : isStlk
+                  ? 'bg-gradient-to-r from-indigo-950/70 via-[#111827] to-blue-950/70 border-indigo-800/50'
+                  : 'bg-gradient-to-r from-purple-950/70 via-[#14111D] to-amber-950/60 border-purple-800/50'
+              }`}>
+                <div className="flex items-start gap-3.5">
+                  <div className={`p-3 border rounded-xl shrink-0 ${
+                    isWcl
+                      ? 'bg-sky-600/20 border-sky-500/40 text-sky-400'
+                      : isStlk
+                      ? 'bg-indigo-600/20 border-indigo-500/40 text-indigo-400'
+                      : 'bg-purple-600/20 border-purple-500/40 text-purple-300'
+                  }`}>
+                    {isWcl ? <Crosshair className="w-7 h-7" /> : isStlk ? <FileCheck className="w-7 h-7" /> : <Award className="w-7 h-7" />}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                        {isWcl
+                          ? 'LISENSI KEPEMILIKAN SENJATA API SIPIL (WCL) — KEPOLISIAN HSPD'
+                          : isStlk
+                          ? 'SURAT TANDA LAPOR KEHILANGAN (STLK) — SPKT KEPOLISIAN HSPD'
+                          : 'SURAT IZIN KERAMAIAN & ACARA PUBLIK — PEMERINTAH BALAI KOTA'}
+                      </h2>
+                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold border ${
+                        isWcl || isStlk
+                          ? 'bg-blue-950 text-blue-300 border-blue-700/60'
+                          : 'bg-amber-950 text-amber-300 border-amber-700/60'
+                      }`}>
+                        {isWcl || isStlk ? 'LAYANAN KEPOLISIAN HSPD' : 'LAYANAN PEMERINTAHAN'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-300 mt-1 max-w-2xl leading-relaxed">
+                      {isWcl
+                        ? 'Pengajuan izin membawa senjata api perlindungan diri (Weapon Carry License) yang diawasi dan diterbitkan langsung oleh Divisi Lisensi Kepolisian HSPD.'
+                        : isStlk
+                        ? 'Penerbitan surat keterangan resmi laporan kehilangan KTP, SIM, dompet, atau surat berharga melalui Sentra Pelayanan Kepolisian Terpadu (SPKT) HSPD.'
+                        : 'Permohonan izin keramaian, festival komunitas, bazar UMKM, dan acara publik terbuka di bawah otoritas Pemerintah Balai Kota Negara HighState.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl space-y-4">
+                  <div className="border-b border-gray-800 pb-3 flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                      {isWcl ? <Crosshair className="w-4 h-4 text-sky-400" /> : isStlk ? <FileCheck className="w-4 h-4 text-indigo-400" /> : <Award className="w-4 h-4 text-purple-400" />}
+                      <span>
+                        {isWcl
+                          ? 'Formulir Permohonan Lisensi Senjata Api (WCL)'
+                          : isStlk
+                          ? 'Formulir Laporan Kehilangan Dokumen / Barang (STLK)'
+                          : 'Formulir Permohonan Izin Keramaian / Acara Publik'}
+                      </span>
+                    </h3>
+                    <span className="text-[11px] text-gray-400 font-mono">
+                      {isWcl ? 'Retribusi: $25,000 / Thn' : isStlk ? 'Gratis / Pelayanan SPKT' : 'Retribusi Acara: $15,000'}
+                    </span>
+                  </div>
+
+                  <form onSubmit={(e) => handleGenerateOtherDoc(e, serviceCode)} className="space-y-3.5 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block font-semibold text-gray-300 mb-1">
+                          {isWcl || isStlk ? 'Nama Pemohon Warga' : 'Nama Ketua Panitia / Penanggung Jawab'} <span className="text-emerald-400">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={otherApplicantName}
+                          onChange={(e) => setOtherApplicantName(e.target.value)}
+                          placeholder="Franklin Clinton"
+                          className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white"
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-gray-300 mb-1">NIK / Citizen ID</label>
+                        <input
+                          type="text"
+                          value={otherApplicantNik}
+                          onChange={(e) => setOtherApplicantNik(e.target.value)}
+                          placeholder="CID-84920"
+                          className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-gray-300 mb-1">Nomor Telepon</label>
+                      <input
+                        type="text"
+                        value={otherPhone}
+                        onChange={(e) => setOtherPhone(e.target.value)}
+                        placeholder="555-0142"
+                        className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-gray-300 mb-1">
+                        {isWcl
+                          ? 'Tipe / Seri Senjata Api & Tujuan Penggunaan'
+                          : isStlk
+                          ? 'Rincian Barang / Dokumen yang Hilang & Kronologi Singkat'
+                          : 'Nama Acara, Estimasi Jumlah Peserta & Lokasi Penyelenggaraan'}
+                      </label>
+                      <textarea
+                        value={otherDetails}
+                        onChange={(e) => setOtherDetails(e.target.value)}
+                        placeholder={
+                          isWcl
+                            ? 'Contoh: Combat Pistol 9mm (Seri: WEP-4491) untuk perlindungan diri...'
+                            : isStlk
+                            ? 'Contoh: 1 Buah Dompet kulit coklat berisi KTP, SIM A, dan kartu bank...'
+                            : 'Contoh: Pameran Mobil Klasik & Bazaar UMKM di area parkir Pantai Vespucci...'
+                        }
+                        className="w-full bg-[#0D1117] border border-gray-700 rounded-lg p-2.5 text-white h-24 resize-none"
+                        required
+                      />
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={isSubmittingOther || !otherApplicantName.trim()}
+                        className={`w-full py-3 px-4 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 transition-all cursor-pointer ${
+                          isWcl
+                            ? 'bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 shadow-sky-950/50'
+                            : isStlk
+                            ? 'bg-gradient-to-r from-indigo-600 to-blue-700 hover:from-indigo-500 hover:to-blue-600 shadow-indigo-950/50'
+                            : 'bg-gradient-to-r from-purple-600 to-amber-600 hover:from-purple-500 hover:to-amber-500 shadow-purple-950/50'
+                        }`}
+                      >
+                        {isSubmittingOther ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Memproses Penerbitan Dokumen Resmi...</span>
+                          </>
+                        ) : (
+                          <>
+                            <FileCheck className="w-4 h-4" />
+                            <span>
+                              {isWcl
+                                ? 'Terbitkan Lisensi WCL (Kepolisian)'
+                                : isStlk
+                                ? 'Terbitkan STLK SPKT (Kepolisian)'
+                                : 'Terbitkan Izin Acara (Pemerintah)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* RIGHT PREVIEW */}
+                <div className="lg:col-span-5 space-y-4">
+                  {otherSuccessDoc ? (
+                    <div className="bg-emerald-950/40 border-2 border-emerald-500/60 rounded-xl p-4 shadow-xl space-y-3 animate-fadeIn">
+                      <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                        <span>DOKUMEN RESMI TELAH SELESAI DITERBITKAN!</span>
+                      </div>
+
+                      <div className="bg-[#090C11] border border-emerald-800/60 rounded-lg p-3 text-xs space-y-1 font-mono">
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Nomor Registrasi:</span>
+                          <span className="font-bold text-amber-300">{otherSuccessDoc.docNumber}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Pemohon:</span>
+                          <span className="text-white">{otherSuccessDoc.recipientName}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Jenis Dokumen:</span>
+                          <span className="text-emerald-400">{otherSuccessDoc.title}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(otherSuccessDoc)}
+                          className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-bold flex items-center justify-center gap-1.5 transition shadow cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Lihat & Cetak Dokumen</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl text-center text-gray-500 space-y-2">
+                      <FileText className="w-8 h-8 mx-auto opacity-40" />
+                      <p className="text-xs">
+                        {isWcl
+                          ? 'Isi formulir di sebelah kiri untuk menerbitkan Surat Izin Kepemilikan Senjata Api Sipil (WCL) dari Kepolisian HSPD.'
+                          : isStlk
+                          ? 'Isi formulir di sebelah kiri untuk menerbitkan Surat Tanda Lapor Kehilangan (STLK) dari SPKT HSPD.'
+                          : 'Isi formulir di sebelah kiri untuk menerbitkan Surat Izin Keramaian & Acara Publik dari Pemerintah Balai Kota.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================================= */}
+        {/* TAB PEMERINTAH: MAKLUMAT NEGARA, JAM MALAM & STATUS KEAMANAN PUBLIK       */}
+        {/* ========================================================================= */}
+        {activeTab === 'gov_status' && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-emerald-950/70 via-[#111827] to-emerald-950/70 border border-emerald-800/50 rounded-xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="bg-gradient-to-r from-amber-950/70 via-[#15120E] to-emerald-950/60 border border-amber-800/50 rounded-xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5">
-                <div className="p-3 bg-emerald-600/20 border border-emerald-500/40 rounded-xl text-emerald-400 shrink-0">
-                  <FileText className="w-7 h-7" />
+                <div className="p-3 bg-amber-600/20 border border-amber-500/40 rounded-xl text-amber-400 shrink-0">
+                  <Megaphone className="w-7 h-7" />
                 </div>
                 <div>
-                  <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                    LAYANAN PERIZINAN & SURAT RESMI WARGA LAINNYA
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                      MAKLUMAT RESMI PEMERINTAH, JAM MALAM & STATUS KEAMANAN NEGARA
+                    </h2>
+                    <span className="text-[10px] font-mono bg-amber-900/60 text-amber-300 border border-amber-700/50 px-2 py-0.5 rounded font-semibold">
+                      BULETIN PUBLIK BALAI KOTA
+                    </span>
+                  </div>
                   <p className="text-xs text-gray-300 mt-1 max-w-2xl leading-relaxed">
-                    Pengajuan lisensi senjata api legal (WCL), laporan kehilangan dokumen (STLK), dan permohonan izin keramaian / acara publik terpadu.
+                    Informasi resmi tingkat siaga negara, pemberlakuan jam malam sipil (curfew), dan maklumat terbaru dari Pemerintah HighState.
                   </p>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl space-y-4">
-                
-                {/* SELECT SERVICE TYPE CHIPS */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOtherServiceType('WCL')}
-                    className={`p-3 rounded-lg border text-left transition ${
-                      otherServiceType === 'WCL'
-                        ? 'bg-amber-950/60 border-amber-500 text-amber-200 shadow-md'
-                        : 'bg-[#0D1117] border-gray-800 text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="font-bold text-xs flex items-center gap-1.5">
-                      <Crosshair className="w-4 h-4 text-amber-400" />
-                      <span>Izin Senjata (WCL)</span>
-                    </div>
-                    <span className="text-[10px] text-gray-400 mt-1 block">Lisensi Senjata Api Sipil</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOtherServiceType('STLK')}
-                    className={`p-3 rounded-lg border text-left transition ${
-                      otherServiceType === 'STLK'
-                        ? 'bg-blue-950/60 border-blue-500 text-blue-200 shadow-md'
-                        : 'bg-[#0D1117] border-gray-800 text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="font-bold text-xs flex items-center gap-1.5">
-                      <FileCheck className="w-4 h-4 text-blue-400" />
-                      <span>Lapor Kehilangan</span>
-                    </div>
-                    <span className="text-[10px] text-gray-400 mt-1 block">STLK SPKT Kepolisian</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOtherServiceType('EVENT')}
-                    className={`p-3 rounded-lg border text-left transition ${
-                      otherServiceType === 'EVENT'
-                        ? 'bg-purple-950/60 border-purple-500 text-purple-200 shadow-md'
-                        : 'bg-[#0D1117] border-gray-800 text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="font-bold text-xs flex items-center gap-1.5">
-                      <Award className="w-4 h-4 text-purple-400" />
-                      <span>Izin Keramaian</span>
-                    </div>
-                    <span className="text-[10px] text-gray-400 mt-1 block">Festival & Acara Publik</span>
-                  </button>
+              {/* STATUS KEAMANAN & JAM MALAM */}
+              <div className="lg:col-span-5 bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl space-y-4">
+                <div className="flex items-center justify-between border-b border-gray-800 pb-3">
+                  <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-400" />
+                    <span>Status Keamanan Negara Saat Ini</span>
+                  </h3>
+                  <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded border ${
+                    stateSecurity.level === 1
+                      ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
+                      : stateSecurity.level === 2
+                      ? 'bg-amber-950 text-amber-300 border-amber-700'
+                      : 'bg-red-950 text-red-300 border-red-700'
+                  }`}>
+                    {stateSecurity.levelTitle || `LEVEL ${stateSecurity.level}`}
+                  </span>
                 </div>
 
-                <form onSubmit={handleGenerateOtherDoc} className="space-y-3.5 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block font-semibold text-gray-300 mb-1">
-                        Nama Pemohon Warga <span className="text-emerald-400">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={otherApplicantName}
-                        onChange={(e) => setOtherApplicantName(e.target.value)}
-                        placeholder="Franklin Clinton"
-                        className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white"
-                        required
-                      />
+                <div className="bg-[#0A0D14] border border-gray-800 rounded-lg p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-400">Status Jam Malam (Curfew):</span>
+                    <span className={`font-mono font-bold ${stateSecurity.curfewActive ? 'text-red-400' : 'text-emerald-400'}`}>
+                      {stateSecurity.curfewActive ? `AKTIF (${stateSecurity.curfewHours || '22:00 - 05:00'})` : 'TIDAK ADA JAM MALAM'}
+                    </span>
+                  </div>
+                  {stateSecurity.curfewZones && (
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-gray-400">Zona Cakupan:</span>
+                      <span className="text-gray-200 font-medium text-right">{stateSecurity.curfewZones}</span>
                     </div>
-
-                    <div>
-                      <label className="block font-semibold text-gray-300 mb-1">NIK / Citizen ID</label>
-                      <input
-                        type="text"
-                        value={otherApplicantNik}
-                        onChange={(e) => setOtherApplicantNik(e.target.value)}
-                        placeholder="CID-84920"
-                        className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white font-mono"
-                      />
-                    </div>
+                  )}
+                  <div className="text-gray-300 leading-relaxed pt-1 border-t border-gray-800/80">
+                    <span className="text-gray-400 block text-[11px] mb-1">Arahan / Keterangan Resmi:</span>
+                    {stateSecurity.notes || stateSecurity.details || 'Situasi kota kondusif. Seluruh aktivitas warga dan perdagangan berjalan normal.'}
                   </div>
-
-                  <div>
-                    <label className="block font-semibold text-gray-300 mb-1">Nomor Telepon</label>
-                    <input
-                      type="text"
-                      value={otherPhone}
-                      onChange={(e) => setOtherPhone(e.target.value)}
-                      placeholder="555-0142"
-                      className="w-full bg-[#0D1117] border border-gray-700 rounded-lg px-3 py-2 text-white"
-                    />
+                  <div className="text-[10px] font-mono text-gray-500 pt-1">
+                    Diperbarui oleh: {stateSecurity.updatedBy || 'Pemerintah HighState'} {stateSecurity.updatedByRank ? `(${stateSecurity.updatedByRank})` : ''}
                   </div>
+                </div>
 
-                  <div>
-                    <label className="block font-semibold text-gray-300 mb-1">
-                      {otherServiceType === 'WCL' 
-                        ? 'Tipe / Seri Senjata Api & Tujuan Penggunaan' 
-                        : otherServiceType === 'STLK' 
-                        ? 'Rincian Barang / Dokumen yang Hilang & Kronologi Singkat' 
-                        : 'Nama Acara, Estimasi Jumlah Peserta & Lokasi Penyelenggaraan'}
-                    </label>
-                    <textarea
-                      value={otherDetails}
-                      onChange={(e) => setOtherDetails(e.target.value)}
-                      placeholder={
-                        otherServiceType === 'WCL' 
-                          ? 'Contoh: Combat Pistol 9mm (Seri: WEP-4491) untuk perlindungan diri...' 
-                          : otherServiceType === 'STLK' 
-                          ? 'Contoh: 1 Buah Dompet kulit coklat berisi KTP, SIM A, dan kartu bank...' 
-                          : 'Contoh: Pameran Mobil Klasik & Bazaar UMKM di area parkir Pantai Vespucci...'
-                      }
-                      className="w-full bg-[#0D1117] border border-gray-700 rounded-lg p-2.5 text-white h-24 resize-none"
-                      required
-                    />
-                  </div>
-
-                  <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={isSubmittingOther || !otherApplicantName.trim()}
-                      className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 disabled:opacity-50 transition-all"
-                    >
-                      {isSubmittingOther ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>Memproses Penerbitan Dokumen Resmi...</span>
-                        </>
-                      ) : (
-                        <>
-                          <FileCheck className="w-4 h-4" />
-                          <span>Terbitkan Dokumen & Simpan ke Database</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('business')}
+                    className="p-2.5 rounded-lg bg-amber-950/50 hover:bg-amber-900/60 border border-amber-800/60 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Ajukan Izin Usaha</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('event')}
+                    className="p-2.5 rounded-lg bg-purple-950/50 hover:bg-purple-900/60 border border-purple-800/60 text-purple-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    <span>Ajukan Izin Acara</span>
+                  </button>
+                </div>
               </div>
 
-              {/* RIGHT PREVIEW */}
-              <div className="lg:col-span-5 space-y-4">
-                {otherSuccessDoc ? (
-                  <div className="bg-emerald-950/40 border-2 border-emerald-500/60 rounded-xl p-4 shadow-xl space-y-3 animate-fadeIn">
-                    <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      <span>DOKUMEN RESMI TELAH SELESAI DITERBITKAN!</span>
-                    </div>
+              {/* DAFTAR MAKLUMAT & PENGUMUMAN PEMERINTAH */}
+              <div className="lg:col-span-7 bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl space-y-4">
+                <div className="flex items-center justify-between border-b border-gray-800 pb-3">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Megaphone className="w-4 h-4 text-emerald-400" />
+                    <span>Maklumat & Pengumuman Resmi Pemerintah</span>
+                  </h3>
+                  <span className="text-[11px] font-mono text-gray-400">
+                    {govAnnouncements.length} Maklumat Terbit
+                  </span>
+                </div>
 
-                    <div className="bg-[#090C11] border border-emerald-800/60 rounded-lg p-3 text-xs space-y-1 font-mono">
-                      <div className="flex justify-between">
-                        <span className="text-gray-400">Nomor Registrasi:</span>
-                        <span className="font-bold text-amber-300">{otherSuccessDoc.docNumber}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-400">Pemohon:</span>
-                        <span className="text-white">{otherSuccessDoc.recipientName}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-400">Jenis Dokumen:</span>
-                        <span className="text-emerald-400">{otherSuccessDoc.title}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewDoc(otherSuccessDoc)}
-                        className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-bold flex items-center justify-center gap-1.5 transition shadow"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Lihat & Cetak Dokumen</span>
-                      </button>
-                    </div>
+                {govAnnouncements.length === 0 ? (
+                  <div className="p-8 text-center text-gray-500 border border-gray-800/60 rounded-xl bg-[#0A0D14]">
+                    <Megaphone className="w-8 h-8 mx-auto opacity-30 mb-2" />
+                    <p className="text-xs">Belum ada maklumat atau pengumuman publik pemerintah yang diterbitkan.</p>
                   </div>
                 ) : (
-                  <div className="bg-[#131823] border border-gray-800 rounded-xl p-5 shadow-xl text-center text-gray-500 space-y-2">
-                    <FileText className="w-8 h-8 mx-auto opacity-40" />
-                    <p className="text-xs">Isi formulir di sebelah kiri untuk menerbitkan lisensi senjata WCL, laporan kehilangan STLK, atau izin keramaian publik.</p>
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                    {govAnnouncements.map((item, idx) => (
+                      <div
+                        key={item.id || `ann-${idx}`}
+                        className="bg-[#0A0D14] border border-gray-800 hover:border-amber-700/60 rounded-lg p-3.5 space-y-2 transition"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-mono text-amber-400/90 block">{item.decreeNumber}</span>
+                            <h4 className="font-bold text-xs text-amber-200">{item.title}</h4>
+                          </div>
+                          <span className={`text-[10px] font-mono px-2 py-0.5 rounded border font-semibold shrink-0 ${
+                            item.level >= 3
+                              ? 'bg-red-950 text-red-300 border-red-700'
+                              : item.level === 2
+                              ? 'bg-amber-950 text-amber-300 border-amber-700'
+                              : 'bg-blue-950 text-blue-300 border-blue-700'
+                          }`}>
+                            SIAGA LEVEL {item.level}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-300 leading-relaxed whitespace-pre-line">{item.summary}</p>
+                        {item.clauses && item.clauses.length > 0 && (
+                          <ul className="list-disc list-inside text-[11px] text-gray-400 space-y-0.5 pl-1">
+                            {item.clauses.map((c, cIdx) => (
+                              <li key={cIdx}>{c}</li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="flex items-center justify-between text-[10px] font-mono text-gray-500 pt-1.5 border-t border-gray-800/70">
+                          <span>Diterbitkan: {item.issuedBy} ({item.issuedByRank})</span>
+                          <span>{new Date(item.publishedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -2465,21 +2879,29 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 4: CEK KEASLIAN DOKUMEN PUBLIK (VERIFICATION SCANNER) */}
+        {/* TAB VERIFIKASI: CEK KEASLIAN DOKUMEN PUBLIK (TERPISAH PER SEKTOR)         */}
         {/* ========================================================================= */}
         {activeTab === 'verify' && (
           <div className="space-y-6">
-            <div className="bg-gradient-to-r from-purple-950/70 via-[#111827] to-purple-950/70 border border-purple-800/50 rounded-xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className={`border rounded-xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
+              activeSector === 'POLICE'
+                ? 'bg-gradient-to-r from-blue-950/70 via-[#111827] to-purple-950/70 border-blue-800/50'
+                : 'bg-gradient-to-r from-amber-950/70 via-[#15120E] to-purple-950/70 border-amber-800/50'
+            }`}>
               <div className="flex items-start gap-3.5">
                 <div className="p-3 bg-purple-600/20 border border-purple-500/40 rounded-xl text-purple-400 shrink-0">
                   <QrCode className="w-7 h-7" />
                 </div>
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                    PORTAL VERIFIKASI KEASLIAN DOKUMEN & PERIZINAN NEGARA
+                    {activeSector === 'POLICE'
+                      ? 'VERIFIKASI KEASLIAN DOKUMEN & SURAT KEPOLISIAN (HSPD)'
+                      : 'VERIFIKASI KEASLIAN IZIN & SURAT PEMERINTAHAN (BALAI KOTA)'}
                   </h2>
                   <p className="text-xs text-gray-300 mt-1 max-w-2xl leading-relaxed">
-                    Masukkan nomor surat SKCK, nomor izin usaha (SIU/NIB), nomor lisensi senjata (WCL), atau NIK warga untuk memverifikasi keaslian dan status legalitas dokumen.
+                    {activeSector === 'POLICE'
+                      ? 'Masukkan nomor surat SKCK, nomor lisensi senjata (WCL), nomor STLK, atau nama / NIK warga untuk mengecek keaslian dokumen Kepolisian HSPD.'
+                      : 'Masukkan nomor surat izin usaha (SIU/NIB), nomor izin acara publik (EVT), atau nama pemilik / NIK untuk memverifikasi legalitas dokumen Pemerintah.'}
                   </p>
                 </div>
               </div>
@@ -2492,7 +2914,11 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
                   type="text"
                   value={verifyQuery}
                   onChange={(e) => setVerifyQuery(e.target.value)}
-                  placeholder="Ketik Nomor Dokumen (Contoh: SKCK/HSPD..., BIZ/GOV..., WCL/...) atau Nama Pemohon / NIK..."
+                  placeholder={
+                    activeSector === 'POLICE'
+                      ? 'Ketik Nomor Surat Polisi (Contoh: SKCK/HSPD..., WCL/HSPD..., STLK/...) atau Nama / NIK...'
+                      : 'Ketik Nomor Izin Pemerintah (Contoh: BIZ/GOV..., EVT/GOV...) atau Nama Pemilik / NIK...'
+                  }
                   className="w-full bg-[#0D1117] border border-gray-700 focus:border-purple-500 rounded-lg px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none pl-10 font-mono"
                 />
                 <Search className="w-5 h-5 text-gray-400 absolute left-3 top-3.5" />
@@ -2503,7 +2929,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
             <div className="space-y-4">
               {verifyQuery.trim() && (
                 <div className="text-xs font-mono text-gray-400">
-                  Ditemukan: <strong className="text-white">{verificationResults.docs.length}</strong> Arsip Dokumen Resmi & <strong className="text-white">{verificationResults.permits.length}</strong> Arsip Perizinan Pemerintahan.
+                  Ditemukan di Sektor {activeSector === 'POLICE' ? 'Kepolisian HSPD' : 'Pemerintahan'}: <strong className="text-white">{verificationResults.docs.length}</strong> Dokumen Resmi & <strong className="text-white">{verificationResults.permits.length}</strong> Catatan Lisensi/Perizinan.
                 </div>
               )}
 
@@ -2532,7 +2958,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setPreviewDoc(doc)}
-                      className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded text-xs font-semibold flex items-center gap-1.5 transition"
+                      className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>Buka & Cetak Dokumen</span>
@@ -2567,7 +2993,11 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
               {!verifyQuery.trim() && (
                 <div className="p-8 text-center text-gray-500 border border-gray-800/60 rounded-xl bg-[#111520]">
                   <Search className="w-10 h-10 mx-auto opacity-30 mb-2" />
-                  <p className="text-xs">Ketik nomor registrasi dokumen pada kolom pencarian di atas untuk memeriksa keaslian surat.</p>
+                  <p className="text-xs">
+                    {activeSector === 'POLICE'
+                      ? 'Ketik nomor registrasi SKCK, WCL, atau STLK pada kolom pencarian di atas untuk memeriksa keaslian surat kepolisian.'
+                      : 'Ketik nomor registrasi SIU/NIB atau Izin Acara pada kolom pencarian di atas untuk memeriksa keaslian izin pemerintah.'}
+                  </p>
                 </div>
               )}
             </div>
@@ -2610,7 +3040,7 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
             onReset={() => loadDatabases()}
           >
             <CitizenPasalTransparencyView
-              onBackToServices={() => setActiveTab(currentOfficer ? 'registered' : 'skck')}
+              onBackToServices={() => setActiveTab(currentOfficer ? 'registered' : (activeSector === 'GOVERNMENT' ? 'business' : 'skck'))}
             />
           </ErrorBoundary>
         )}
@@ -2690,23 +3120,27 @@ export const CitizenPublicServicePortal: React.FC<Props> = ({
                 {/* HEADER KOP SURAT */}
                 <div className="border-b-2 border-black pb-3 mb-4 text-center relative z-10 flex items-center justify-between">
                   <img
-                    src={previewDoc.category === 'IZIN_USAHA' ? HSPD_LOGO_URL : (branding.logoUrl || HSPD_LOGO_URL)}
+                    src={!isPoliceCitizenDocument(previewDoc) ? HSPD_LOGO_URL : (branding.logoUrl || HSPD_LOGO_URL)}
                     alt="Logo"
                     className="w-16 h-16 object-contain"
                   />
                   <div className="flex-1 px-4">
                     <h2 className="text-sm sm:text-base font-black tracking-wider uppercase font-sans">
-                      {previewDoc.category === 'IZIN_USAHA' 
-                        ? 'PEMERINTAH NEGARA HIGHSTATE' 
+                      {!isPoliceCitizenDocument(previewDoc)
+                        ? 'PEMERINTAH NEGARA HIGHSTATE'
                         : 'KEPOLISIAN NEGARA HIGHSTATE (HIGHSTATE POLICE DEPT)'}
                     </h2>
                     <h3 className="text-xs font-bold uppercase tracking-wide text-gray-700 font-sans">
-                      {previewDoc.category === 'IZIN_USAHA' 
-                        ? 'SEKRETARIAT NEGARA & KEMENTERIAN PERINDUSTRIAN DAN PERDAGANGAN' 
+                      {previewDoc.category === 'IZIN_USAHA'
+                        ? 'SEKRETARIAT NEGARA & KEMENTERIAN PERINDUSTRIAN DAN PERDAGANGAN'
+                        : !isPoliceCitizenDocument(previewDoc)
+                        ? 'SEKRETARIAT PEMERINTAHAN & BALAI KOTA NEGARA HIGHSTATE'
                         : 'MARKAS BESAR KEPOLISIAN - MISSION ROW HEADQUARTERS'}
                     </h3>
                     <p className="text-[10px] text-gray-600 font-sans">
-                      Wilayah Hukum Kota Los Santos & Sekitarnya • Telepon SPKT: 911 / (555) 0100
+                      {!isPoliceCitizenDocument(previewDoc)
+                        ? 'Balai Kota Los Santos • Layanan Terpadu Perizinan & Administrasi Publik'
+                        : 'Wilayah Hukum Kota Los Santos & Sekitarnya • Telepon SPKT: 911 / (555) 0100'}
                     </p>
                   </div>
                   <div className="w-16 flex items-center justify-center">

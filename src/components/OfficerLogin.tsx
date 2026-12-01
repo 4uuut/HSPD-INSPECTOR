@@ -15,7 +15,7 @@ import { GovernmentRecruitmentInfoPanel } from './GovernmentRecruitmentInfoPanel
 import { RequestPinDiscordModal } from './RequestPinDiscordModal';
 import { GovernmentRequestPinModal } from './GovernmentRequestPinModal';
 import { CaptchaVerification } from './CaptchaVerification';
-import { CitizenPublicServicePortal } from './CitizenPublicServicePortal';
+import { CitizenPublicServicePortal, CitizenServiceSector } from './CitizenPublicServicePortal';
 import { DeveloperBackdoorModal } from './DeveloperBackdoorModal';
 import { getCustomBranding, subscribeToBranding, DepartmentBrandingConfig } from '../utils/brandingStorage';
 import { isOfficerMatch, getPinResetRequests, updateOfficerPinInRoster, getRosterFromStorage, saveRosterToStorage } from '../utils/pinResetStorage';
@@ -48,6 +48,7 @@ export const OfficerLogin: React.FC<Props> = ({
 
   // Portal selector: 'POLICE' (HSPD MDT), 'GOVERNMENT' (State Government Portal), 'CITIZEN' (Public Citizen Hub)
   const [authPortalTab, setAuthPortalTab] = useState<'POLICE' | 'GOVERNMENT' | 'CITIZEN'>('POLICE');
+  const [citizenSector, setCitizenSector] = useState<CitizenServiceSector>('POLICE');
 
   // LOGIN FORM STATE
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -360,7 +361,8 @@ export const OfficerLogin: React.FC<Props> = ({
   if (authPortalTab === 'CITIZEN') {
     return (
       <CitizenPublicServicePortal
-        onBackToLogin={() => setAuthPortalTab('POLICE')}
+        initialSector={citizenSector}
+        onBackToLogin={() => setAuthPortalTab(citizenSector === 'GOVERNMENT' ? 'GOVERNMENT' : 'POLICE')}
       />
     );
   }
@@ -419,17 +421,34 @@ export const OfficerLogin: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Right Status Badge & Citizen Service Button */}
-          <div className="flex items-center gap-2.5 sm:gap-3 font-mono text-xs">
+          {/* Right Status Badge & Split Citizen Service Buttons (Kepolisian vs Pemerintahan) */}
+          <div className="flex flex-wrap items-center justify-end gap-2 font-mono text-xs">
             <button
               type="button"
-              id="btn-nav-citizen-portal"
-              onClick={() => setAuthPortalTab('CITIZEN')}
-              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 bg-[#0A1A17]/80 hover:bg-[#0E2823] border border-emerald-500/70 text-emerald-400 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer"
-              title="Buka Portal Layanan Warga Sipil (SKCK & Izin Usaha)"
+              id="btn-nav-citizen-police"
+              onClick={() => {
+                setCitizenSector('POLICE');
+                setAuthPortalTab('CITIZEN');
+              }}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-blue-950/70 hover:bg-blue-900/80 border border-blue-600/70 text-blue-300 rounded-lg text-[11px] sm:text-xs font-bold transition shadow-sm cursor-pointer"
+              title="Buka Portal Layanan Warga Kepolisian (SKCK, WCL, STLK, DPO, Tilang, Impound & KUHP)"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Layanan Warga</span>
+              <Shield className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <span>Warga: Kepolisian</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-nav-citizen-gov"
+              onClick={() => {
+                setCitizenSector('GOVERNMENT');
+                setAuthPortalTab('CITIZEN');
+              }}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-amber-950/70 hover:bg-amber-900/80 border border-amber-600/70 text-amber-300 rounded-lg text-[11px] sm:text-xs font-bold transition shadow-sm cursor-pointer"
+              title="Buka Portal Layanan Warga Pemerintahan (Izin Usaha/NIB, Izin Acara, Maklumat Negara)"
+            >
+              <Building2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Warga: Pemerintah</span>
             </button>
 
             <div className="flex flex-col items-end text-right">

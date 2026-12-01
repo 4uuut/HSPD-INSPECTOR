@@ -64,7 +64,7 @@ import {
   Search, Car, Crosshair, Landmark, Flame, Stamp as StampIcon,
   UserCheck, Microscope, Cloud, Database, Palette, Smartphone, Monitor, Settings,
   Building2, Crown, Globe, Activity, Zap, ChevronLeft, ChevronRight, Terminal,
-  Coffee, ExternalLink, Heart, LogIn, Gamepad2
+  Coffee, ExternalLink, Heart, LogIn, Gamepad2, Copy, Check, X
 } from 'lucide-react';
 import { SampMoonLoaderModal } from './components/SampMoonLoaderModal';
 
@@ -200,6 +200,16 @@ export default function App() {
   const [comingSoonConfig, setComingSoonConfig] = useState<ComingSoonConfig>(() => getComingSoonConfig());
   const [isDevBypass, setIsDevBypass] = useState<boolean>(() => isDeveloperBypassActive());
   const [previewNormalLogin, setPreviewNormalLogin] = useState<boolean>(false);
+  const [isSaweriaModalOpen, setIsSaweriaModalOpen] = useState(false);
+  const [saweriaCopied, setSaweriaCopied] = useState(false);
+  const [devActionNotice, setDevActionNotice] = useState<string | null>(null);
+
+  const showDevNotice = (message: string) => {
+    setDevActionNotice(message);
+    setTimeout(() => {
+      setDevActionNotice(prev => (prev === message ? null : prev));
+    }, 4500);
+  };
 
   useEffect(() => {
     const handleComingSoonSync = () => {
@@ -969,7 +979,34 @@ export default function App() {
     }
   }, [currentOfficer, activeNav]);
 
-  // Mode Coming Soon dihapus: portal aplikasi dan terminal login selalu terbuka langsung normal
+  // Tampilan Coming Soon (Aktif jika mode Coming Soon dikunci dari konsol pengembang)
+  if (comingSoonConfig.isEnabled && !isDevBypass && !currentOfficer?.isDeveloper) {
+    return (
+      <ComingSoonPortal 
+        onBypassSuccess={(devProfile) => {
+          setIsDevBypass(true);
+          setDeveloperBypass(true);
+          if (devProfile) {
+            handleLogin(devProfile);
+          } else {
+            const defaultDev: OfficerProfile = {
+              name: 'Lead System Developer',
+              badge: '#DEV-001',
+              rank: 'CHIEF OF POLICE [CHIEF]',
+              division: 'EXECUTIVE',
+              loginTime: Date.now(),
+              accountType: 'POLICE',
+              isDeveloper: true,
+              isDuty: true,
+              dutyStartTime: Date.now(),
+              dutyStatus: '10-8'
+            };
+            handleLogin(defaultDev);
+          }
+        }}
+      />
+    );
+  }
 
   // If no officer logged in, show Login / Register Portal
   if (!currentOfficer) {
@@ -999,7 +1036,8 @@ export default function App() {
     <div className="min-h-screen bg-[#0D0F14] text-gray-300 font-sans text-xs flex flex-col antialiased selection:bg-blue-600 selection:text-white relative">
       {/* Developer Mode Floating Control Bar when Coming Soon or developer session active */}
       {(isDevBypass || currentOfficer?.isDeveloper) && (
-        <div className="bg-gradient-to-r from-amber-950 via-[#0B0E15] to-amber-950 border-b border-amber-500/70 px-4 py-2 flex flex-wrap items-center justify-between text-xs font-mono text-amber-300 z-50 sticky top-0 shadow-2xl">
+        <div className="sticky top-0 z-50">
+          <div className="bg-gradient-to-r from-amber-950 via-[#0B0E15] to-amber-950 border-b border-amber-500/70 px-4 py-2 flex flex-wrap items-center justify-between text-xs font-mono text-amber-300 shadow-2xl">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
             <span className="font-black tracking-wider uppercase flex items-center gap-1.5 text-white">
@@ -1068,43 +1106,69 @@ export default function App() {
             {/* Direct button: Ke Halaman Login Publik (Seperti di Gambar) */}
             <button
               type="button"
-              onClick={() => handleExitDeveloperMode(false)}
-              className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-[11px] font-mono flex items-center gap-1.5 shadow transition cursor-pointer"
+              id="btn-inspect-login-toggle"
+              onClick={() => {
+                setPreviewNormalLogin(prev => {
+                  const nextState = !prev;
+                  showDevNotice(
+                    nextState 
+                      ? '🖥️ Membuka Tampilan Halaman Portal Login Terminal Dinas (Sesuai Gambar Dokumen).'
+                      : '🔄 Menutup Pratinjau Login & kembali ke Workspace Pengembang.'
+                  );
+                  return nextState;
+                });
+              }}
+              className={`px-3 py-1.5 rounded-lg text-white font-bold text-[11px] font-mono flex items-center gap-1.5 shadow transition cursor-pointer active:scale-95 ${
+                previewNormalLogin
+                  ? 'bg-gradient-to-r from-teal-500 to-emerald-500 ring-2 ring-emerald-300 shadow-emerald-950/80 font-black'
+                  : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500'
+              }`}
               title="Beralih langsung ke Halaman Login Terminal Dinas (Sesuai Gambar Dokumen)"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Portal Login (Seperti Gambar)</span>
+              <span>{previewNormalLogin ? 'Tutup Portal Login' : 'Portal Login (Seperti Gambar)'}</span>
+              {previewNormalLogin && (
+                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+              )}
             </button>
 
             {/* Saweria Donation button */}
-            <a
-              href={SAWERIA_DONATION_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-black font-black text-[11px] flex items-center gap-1 shadow transition active:scale-95"
+            <button
+              type="button"
+              id="btn-saweria-donate"
+              onClick={() => {
+                try {
+                  window.open(SAWERIA_DONATION_URL, '_blank', 'noopener,noreferrer');
+                } catch {}
+                setIsSaweriaModalOpen(true);
+                showDevNotice('☕ Membuka laman Saweria: saweria.co/LinuxStore');
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-black font-black text-[11px] flex items-center gap-1 shadow transition active:scale-95 cursor-pointer"
               title="Donasi & Dukung Pengembang Website di Saweria"
             >
               <Coffee className="w-3.5 h-3.5" />
               <span>Donasi (Saweria)</span>
               <ExternalLink className="w-3 h-3" />
-            </a>
+            </button>
 
             {/* Toggle Coming Soon ON/OFF */}
             <button
               type="button"
+              id="btn-toggle-coming-soon"
               onClick={() => {
                 const nextState = !comingSoonConfig.isEnabled;
-                const updated = { ...comingSoonConfig, isEnabled: nextState };
+                const updated: ComingSoonConfig = { ...comingSoonConfig, isEnabled: nextState };
                 setComingSoonConfig(updated);
                 saveComingSoonConfig(updated);
-                if (!nextState) {
-                  // Saat Coming Soon dimatikan: langsung beralih ke Halaman Login Publik seperti di gambar!
-                  handleExitDeveloperMode(false);
+                if (nextState) {
+                  showDevNotice('🔴 Mode Coming Soon AKTIF! Halaman publik sekarang terkunci ke tampilan Coming Soon.');
+                } else {
+                  showDevNotice('🟢 Mode Coming Soon DINONAKTIFKAN! Seluruh portal login polisi, pemerintah & layanan warga terbuka penuh.');
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg font-bold text-[11px] font-mono border transition cursor-pointer flex items-center gap-1.5 shadow ${
+              className={`px-3 py-1.5 rounded-lg font-bold text-[11px] font-mono border transition cursor-pointer flex items-center gap-1.5 shadow active:scale-95 ${
                 comingSoonConfig.isEnabled 
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400' 
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400 shadow-emerald-950/80 animate-pulse' 
                   : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-400'
               }`}
               title={comingSoonConfig.isEnabled ? 'Matikan Coming Soon dan buka website ke Halaman Login Publik' : 'Kunci website kembali ke Coming Soon'}
@@ -1116,8 +1180,14 @@ export default function App() {
             {/* Exit developer bypass */}
             <button
               type="button"
-              onClick={() => handleExitDeveloperMode(comingSoonConfig.isEnabled)}
-              className="px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 border border-rose-600/80 text-rose-200 hover:text-white text-[11px] font-bold cursor-pointer transition flex items-center gap-1.5 shadow"
+              id="btn-exit-dev-mode"
+              onClick={() => {
+                showDevNotice('🔒 Keluar dari sesi pengembang...');
+                setTimeout(() => {
+                  handleExitDeveloperMode(comingSoonConfig.isEnabled);
+                }, 150);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-950/90 hover:bg-rose-900 border border-rose-600/80 text-rose-200 hover:text-white text-[11px] font-bold cursor-pointer transition flex items-center gap-1.5 shadow active:scale-95"
               title={comingSoonConfig.isEnabled ? 'Keluar dari mode pengembang dan kunci kembali website ke Coming Soon' : 'Keluar dari mode pengembang dan buka Halaman Login Publik'}
             >
               <Lock className="w-3.5 h-3.5 text-rose-400" />
@@ -1125,6 +1195,24 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Floating Notification Toast for Dev Actions */}
+        {devActionNotice && (
+          <div className="bg-emerald-950/95 border-b border-emerald-500/80 px-4 py-2 text-xs font-mono text-emerald-100 flex items-center justify-between shadow-xl z-50 sticky top-[48px] animate-fadeIn">
+            <span className="flex items-center gap-2 font-bold">
+              <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
+              {devActionNotice}
+            </span>
+            <button 
+              type="button" 
+              onClick={() => setDevActionNotice(null)}
+              className="px-2 py-0.5 rounded bg-emerald-900 hover:bg-emerald-800 text-white text-[10px] font-bold transition cursor-pointer"
+            >
+              Tutup ✕
+            </button>
+          </div>
+        )}
+      </div>
       )}
 
       {/* Dynamic Background Wallpaper with Custom Opacity and Blur */}
@@ -1180,7 +1268,8 @@ export default function App() {
               setPreviewNormalLogin(false);
               setActiveNav('citizen_portal');
             } else if (portal === 'LOGIN') {
-              handleExitDeveloperMode(false);
+              setPreviewNormalLogin(true);
+              showDevNotice('🖥️ Membuka Tampilan Halaman Portal Login Terminal Dinas (Sesuai Gambar Dokumen).');
             }
           }}
           onLogout={() => handleExitDeveloperMode(comingSoonConfig.isEnabled)}
@@ -1507,7 +1596,7 @@ export default function App() {
               <nav className="flex items-center gap-1 text-[11px] font-medium shrink-0">
                 {(isGovernment ? [
                   { id: 'gov_suite', label: '🏛️ Layanan & Operasional Negara', icon: Crown, code: 'EXEC', moduleKey: undefined },
-                  { id: 'citizen_portal', label: '🌐 Layanan Warga (SKCK & Izin Usaha)', icon: Globe, code: 'WARGA', moduleKey: undefined },
+                  { id: 'citizen_portal', label: '🏛️ Layanan Warga (Pemerintahan)', icon: Globe, code: 'WARGA', moduleKey: undefined },
                   ...((isAtasan || currentOfficer?.isDeveloper || isDevBypass) ? [
                     { id: 'bonus', label: '💰 Perhitungan Bonus APBN', icon: Landmark, code: 'BONUS', moduleKey: undefined },
                   ] : []),
@@ -1521,7 +1610,7 @@ export default function App() {
                   ...((isAtasan || currentOfficer?.isDeveloper || isDevBypass) ? [
                     { id: 'bonus', label: '💰 Bonus Operasional (6 Kategori)', icon: Landmark, code: 'BONUS', moduleKey: undefined },
                   ] : []),
-                  { id: 'citizen_portal', label: '🌐 Layanan Warga (SKCK & Izin)', icon: Globe, code: 'WARGA', moduleKey: undefined },
+                  { id: 'citizen_portal', label: '🛡️ Layanan Warga (Kepolisian)', icon: Globe, code: 'WARGA', moduleKey: undefined },
                   { id: 'dmv', label: '👤 Sipil & DMV', icon: UserCheck, code: 'DMV', moduleKey: 'DMV_CITIZEN' as ModuleAccessKey },
                   { id: 'divisions', label: '🗂️ Case Files & Divisi', icon: Award, code: 'CASE', moduleKey: 'SPECIAL_DIVISIONS' as ModuleAccessKey },
                   { id: 'forensics', label: '🔬 Lab Forensik', icon: Microscope, code: 'LAB', moduleKey: 'FORENSICS' as ModuleAccessKey },
@@ -1724,6 +1813,7 @@ export default function App() {
         {activeNav === 'citizen_portal' && (
           <CitizenPublicServicePortal
             currentOfficer={currentOfficer}
+            initialSector={isGovernment ? 'GOVERNMENT' : 'POLICE'}
           />
         )}
         {activeNav === 'gov_suite' && (
@@ -2037,6 +2127,86 @@ export default function App() {
         onDutyStatusChanged={handleDutyStatusChanged}
       />
 
+
+      {/* Saweria Interactive Donation Modal */}
+      {isSaweriaModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-[#0B0F17] border-2 border-amber-500/80 rounded-2xl w-full max-w-md p-5 text-gray-200 font-sans shadow-2xl relative space-y-4">
+            <button
+              type="button"
+              onClick={() => setIsSaweriaModalOpen(false)}
+              className="absolute top-4 right-4 text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400 text-amber-300 flex items-center justify-center shadow-md">
+                <Coffee className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-white text-sm">Dukung & Donasi Pengembang Website</h3>
+                <p className="text-[11px] text-amber-300/80 font-mono">Saweria Resmi: saweria.co/LinuxStore</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-gray-300 leading-relaxed">
+              Terima kasih telah menggunakan sistem MDT HSPD. Anda dapat memberikan apresiasi dan mendukung server serta pengembangan fitur secara langsung di platform Saweria:
+            </p>
+
+            <div className="bg-black/60 border border-amber-500/40 rounded-xl p-3 flex items-center justify-between gap-2 font-mono text-xs text-amber-200">
+              <span className="truncate select-all font-bold">https://saweria.co/LinuxStore</span>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    navigator.clipboard.writeText(SAWERIA_DONATION_URL);
+                    setSaweriaCopied(true);
+                    setTimeout(() => setSaweriaCopied(false), 2500);
+                  } catch {}
+                }}
+                className={`px-3 py-1.5 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer shrink-0 ${
+                  saweriaCopied
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-amber-500 hover:bg-amber-400 text-black'
+                }`}
+              >
+                {saweriaCopied ? (
+                  <>
+                    <Check className="w-3 h-3" />
+                    <span>Tersalin!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Salin Link</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <a
+                href={SAWERIA_DONATION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setIsSaweriaModalOpen(false)}
+                className="flex-1 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-black font-black text-xs text-center flex items-center justify-center gap-1.5 shadow transition cursor-pointer"
+              >
+                <Coffee className="w-4 h-4" />
+                <span>Buka Saweria Sekarang ↗</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setIsSaweriaModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 font-bold text-xs transition cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* High Density Footer Status Line */}
       <footer className="border-t border-gray-800 bg-[#161B22] py-2 px-4 text-[11px] text-gray-500">

@@ -94,7 +94,11 @@ export function getComingSoonConfig(): ComingSoonConfig {
     const raw = localStorage.getItem(COMING_SOON_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_COMING_SOON_CONFIG, ...parsed, isEnabled: false };
+      return { 
+        ...DEFAULT_COMING_SOON_CONFIG, 
+        ...parsed, 
+        isEnabled: parsed.isEnabled !== undefined ? Boolean(parsed.isEnabled) : false 
+      };
     }
   } catch {}
   return { ...DEFAULT_COMING_SOON_CONFIG, isEnabled: false };
